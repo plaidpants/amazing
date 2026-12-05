@@ -835,7 +835,7 @@
                 crossTunnels: o.crossT || 0, crossRamps: o.crossR || 0, crossUpperTunnels: o.crossU || 0,
                 upperShare: (o.share === undefined) ? 1 : o.share, upperHeavyChance: o.heavy || 0,
                 straightRamps: !!o.straight, crossroads: (o.crossroads === true) ? 1 : (o.crossroads | 0),
-                label: o.label || '', intro: o.intro || null
+                label: o.label || '', intro: o.intro || null, keepRoute: !!o.keepRoute
             };
         }
 
@@ -918,11 +918,12 @@
             // Below about 80 cells an all-upper maze can split apart, so tiny "Mostly" mazes get "Lots" instead
             const mostlyUpper = upper === 3 && cells >= 80;
             const walks = 40 + (upper > 0 ? 13 : 0) + (upperOver ? 13 : 0) + (over > 0 && upper > 0 ? 15 : 0);
-            // Counts scale with the maze but stay easy to see on a small (phone-sized) one
-            const loops = [0, Math.max(3, Math.round(cells / 45)), Math.max(8, Math.round(cells / 15))][s.loops];
-            const crossroads = [0, Math.max(2, Math.round(cells / 60)), Math.max(5, Math.round(cells / 20))][s.crossroads];
-            // Twists: Low runs long straight corridors, High turns at almost every cell
-            return L(s.rows, s.cols, walks, pick([999, 22, 8], s.twist), pick([-0.6, 0.12, 0.6], s.twist),
+            // Counts scale with the maze, with a floor so they still show on a small (phone-sized) one
+            const loops = [0, Math.max(3, Math.round(cells / 80)), Math.max(6, Math.round(cells / 25))][s.loops];
+            const crossroads = [0, Math.max(2, Math.round(cells / 150)), Math.max(4, Math.round(cells / 60))][s.crossroads];
+            // Route: longer carving runs make one long winding way through (Long) instead of many short
+            // branches (Short). Twists: how often a corridor turns (Low = long straight runs).
+            return L(s.rows, s.cols, walks, pick([16, 30, 999], s.route), pick([-0.4, 0.1, 0.45], s.twist),
                 pick([0.6, 0.85, 1.02], s.route), loops, {
                     bridge: pick([0, 0.3, 0.6, 0.9], over), span: pick([1, 1, 2, 3], over), crossT: over > 0 ? 1 : 0,
                     upper: upperOver ? 0.7 : 0, crossU: upperOver ? 1 : 0,
@@ -932,7 +933,7 @@
                     crossR: upper > 0 ? 1 : 0,
                     share: pick([1, 0.25, 0.6, mostlyUpper ? 1 : 0.6], upper), heavy: mostlyUpper ? 1 : 0,
                     straight: upper > 0 && s.ramps === 0, crossroads,
-                    label: 'Custom'
+                    label: 'Custom', keepRoute: true
                 });
         }
 
@@ -2034,30 +2035,63 @@
 
             // Loops: open a few walls between plain lower-plane cells that are far apart along the maze,
             // so early levels have more than one route and a wrong turn is not a long backtrack.
-            if (cfg.loops > 0) {
+            // keepsRoute (custom mazes, after Start and End are placed) rejects any opening that cuts the route short.
+            // Is b at most `limit` moves from a? (a search that stops at that depth, so it stays cheap)
+            const reachableWithin = (a, b, limit) => {
+                const goal = nodeKey(b);
+                const seen = new Set([nodeKey(a)]);
+                let frontier = [a];
+                for (let depth = 0; depth < limit && frontier.length > 0; depth++) {
+                    const next = [];
+                    for (const cur of frontier) {
+                        for (let dir = 0; dir < 4; dir++) {
+                            const step = canMove(cur.r, cur.c, cur.layer, dir);
+                            if (!step) continue;
+                            const k = nodeKey(step);
+                            if (k === goal) return true;
+                            if (!seen.has(k)) { seen.add(k); next.push(step); }
+                        }
+                    }
+                    frontier = next;
+                }
+                return false;
+            };
+            const isEndCell = (r, c) => (r === gStartPos.r && c === gStartPos.c) || (r === gEndPos.r && c === gEndPos.c);
+            const openLoops = (count, keepsRoute) => {
                 const wallCandidates = [];
                 for (let r = 1; r <= gMaxRow; r++) {
                     for (let c = 1; c <= gMaxCol; c++) {
-                        if (!isPlainGround(r, c)) continue;
+                        if (!isPlainGround(r, c) || (keepsRoute && isEndCell(r, c))) continue;
                         for (const d of [DIR_RIGHT, DIR_DOWN]) {
                             const n = stepCoord(r, c, d);
+                            if (keepsRoute && isEndCell(n.r, n.c)) continue;
                             if (isPlainGround(n.r, n.c) && !MemberOf(d, r, c, LAYER_WIDE_BASE)) wallCandidates.push({ r, c, d });
                         }
                     }
                 }
                 const minLoopLen = Math.max(6, Math.floor((gMaxRow + gMaxCol) / 3));
                 let opened = 0, attempts = 0;
-                while (opened < cfg.loops && wallCandidates.length > 0 && attempts < Math.max(60, cfg.loops * 15)) {
+                while (opened < count && wallCandidates.length > 0 && attempts < Math.max(60, count * 15)) {
                     attempts++;
                     const w = wallCandidates.splice(Math.floor(Math.random() * wallCandidates.length), 1)[0];
                     const n = stepCoord(w.r, w.c, w.d);
-                    const around = findShortestPath({ r: w.r, c: w.c, layer: LAYER_WIDE_BASE }, { r: n.r, c: n.c, layer: LAYER_WIDE_BASE }).length - 1;
-                    if (around < minLoopLen) continue;
+                    if (reachableWithin({ r: w.r, c: w.c, layer: LAYER_WIDE_BASE }, { r: n.r, c: n.c, layer: LAYER_WIDE_BASE }, minLoopLen - 1)) continue;
+                    // Cheap test first: 'ok' leaves the route as it is, 'reject' would cut it too short
+                    const verdict = keepsRoute ? keepsRoute.judge(w, n) : 'ok';
+                    if (verdict === 'reject') continue;
+                    const mustCheck = verdict === 'check';
                     MarkSquare(w.r, w.c, LAYER_WIDE_BASE, w.d);
                     MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(w.d));
+                    if (mustCheck && !keepsRoute.check()) {
+                        PutSquare(w.r, w.c, LAYER_WIDE_BASE, GetSquare(w.r, w.c, LAYER_WIDE_BASE) & ~(1 << w.d));
+                        PutSquare(n.r, n.c, LAYER_WIDE_BASE, GetSquare(n.r, n.c, LAYER_WIDE_BASE) & ~(1 << DirOpp(w.d)));
+                        continue;
+                    }
+                    if (keepsRoute) keepsRoute.opened();
                     opened++;
                 }
-            }
+            };
+            if (cfg.loops > 0 && !cfg.keepRoute) openLoops(cfg.loops, null);
 
             // Does the route from a to b pass over the overpasses / up the ramps this level is meant to teach?
             function meetsCrossingRequirement(a, b) {
@@ -2291,6 +2325,40 @@
             // Crossroads: tree mazes almost never have 4-way junctions, so on levels that have them open the
             // missing side of one 3-way junction onto a plain neighbour (never Start or End). (In Amazing3D this
             // cell is also roofed over as an ordinary covered tunnel; the 2D map simply draws a crossroads.)
+            // Custom mazes: loops and crossroads come after Start and End, and are kept only where the route
+            // stays at least 85% as long as before (otherwise they turn a long route into a short cut).
+            const routeBefore = cfg.keepRoute ? findShortestPath(gStartPos, gEndPos).length - 1 : 0;
+            const routeKept = () => {
+                const len = findShortestPath(gStartPos, gEndPos).length - 1;
+                return len >= Math.max(minSolutionMoves, Math.ceil(routeBefore * 0.85)) && meetsCrossingRequirement(gStartPos, gEndPos);
+            };
+            let routeGuard = null;
+            if (cfg.keepRoute) {
+                // Move counts from Start and from End; a new opening between cells a and b can only shorten
+                // the route if Start -> a -> b -> End (or the reverse) is shorter than it.
+                let distS = null, distE = null, routeNow = 0;
+                const refresh = () => {
+                    distS = computeMoveDistancesFrom(gStartPos);
+                    distE = computeMoveDistancesFrom(gEndPos);
+                    routeNow = distS.get(nodeKey(gEndPos)) || 0;
+                };
+                refresh();
+                const far = (m, n) => {
+                    const v = m.get(nodeKey({ r: n.r, c: n.c, layer: LAYER_WIDE_BASE }));
+                    return v === undefined ? 1e9 : v;
+                };
+                routeGuard = {
+                    judge: (a, b) => {
+                        const via = Math.min(far(distS, a) + 1 + far(distE, b), far(distS, b) + 1 + far(distE, a));
+                        if (via >= routeNow) return 'ok';
+                        return via < Math.max(minSolutionMoves, Math.ceil(routeBefore * 0.85)) ? 'reject' : 'check';
+                    },
+                    check: routeKept,
+                    opened: refresh
+                };
+                if (cfg.loops > 0) openLoops(cfg.loops, routeGuard);
+            }
+
             // Levels open one; custom mazes may ask for several (each is kept only if the route stays right).
             const openCount = (m) => ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
             const crossTries = cfg.crossroads <= 1 ? cfg.crossroads : cfg.crossroads * 4;
@@ -2312,15 +2380,19 @@
                 if (threeWays.length === 0) break;
                 const t = threeWays[Math.floor(Math.random() * threeWays.length)];
                 const n = stepCoord(t.r, t.c, t.d);
+                const verdict = routeGuard ? routeGuard.judge(t, n) : 'check';
+                if (verdict === 'reject') continue;
                 MarkSquare(t.r, t.c, LAYER_WIDE_BASE, t.d);
                 MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(t.d));
                 // Keep it only if the route still teaches this level's features and stays long enough.
-                if (!meetsCrossingRequirement(gStartPos, gEndPos) ||
-                    findShortestPath(gStartPos, gEndPos).length - 1 < minSolutionMoves) {
+                const kept = routeGuard ? (verdict === 'ok' || routeKept()) : (meetsCrossingRequirement(gStartPos, gEndPos) &&
+                    findShortestPath(gStartPos, gEndPos).length - 1 >= minSolutionMoves);
+                if (!kept) {
                     PutSquare(t.r, t.c, LAYER_WIDE_BASE, GetSquare(t.r, t.c, LAYER_WIDE_BASE) & ~(1 << t.d));
                     PutSquare(n.r, n.c, LAYER_WIDE_BASE, GetSquare(n.r, n.c, LAYER_WIDE_BASE) & ~(1 << DirOpp(t.d)));
                 } else {
                     made++;
+                    if (routeGuard) routeGuard.opened();
                 }
             }
 
