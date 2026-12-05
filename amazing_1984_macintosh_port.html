@@ -214,6 +214,34 @@
         }
 
         /* Classic Mac Radio Button */
+        /* "Level [<] 7 [>]" stepper built from 1984 Mac scroll-bar arrow boxes */
+        .level-stepper {
+            display: inline-flex;
+            align-items: center;
+            gap: 0;
+            font-size: 11px;
+        }
+        .level-stepper .stepper-label { margin-right: 6px; }
+        .level-stepper .stepper-num {
+            min-width: 28px;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+        .scroll-arrow-box {
+            width: 22px;
+            height: 22px;
+            border: 1px solid #000;
+            background: #fff;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .scroll-arrow-box svg { display: block; }
+        .scroll-arrow-box:disabled { cursor: default; }
         .mac-radio {
             display: inline-flex;
             align-items: center;
@@ -269,6 +297,7 @@
 
         <!-- Quick Action Buttons outside the CRT -->
         <div class="flex flex-wrap items-center gap-1.5">
+            <div class="level-stepper" id="quickLevelStepper" title="Pick a level ([ and ] keys); New builds it"></div>
             <button id="btnQuickNew" class="mac-btn text-[11px] py-1 px-2.5">New</button>
             <button id="btnQuickSkill" class="mac-btn text-[11px] py-1 px-2.5">Skill...</button>
             <button id="btnQuickSolve" class="mac-btn text-[11px] py-1 px-2.5">Solution</button>
@@ -360,17 +389,13 @@
                     <div class="mac-dialog w-[360px]">
                         <p class="text-xs font-bold mb-4">Select the difficulty level:</p>
                         
-                        <!-- 4 Radio Buttons arranged Easy -> Hard exactly like DLOG in binary -->
-                        <div class="flex items-center justify-end gap-3 mb-5 pr-2">
-                            <span class="text-xs font-bold">Easy</span>
-                            <div class="flex items-center gap-3" id="skillRadios">
-                                <!-- Populated dynamically for levels 0..3 -->
-                            </div>
-                            <span class="text-xs font-bold">Hard</span>
+                        <!-- 24 levels: Level 1 is a tiny flat maze, Level 24 is the original Hard setting -->
+                        <div class="flex items-center justify-center mb-4">
+                            <div class="level-stepper" id="dlgLevelStepper"></div>
                         </div>
 
                         <div class="text-[11px] font-sans text-neutral-700 mb-4 border-l-2 border-black pl-2" id="skillPreviewDesc">
-                            Skill 1 (Easy): Full-sized paths, no over/under bridges
+                            Level 1: First steps
                         </div>
 
                         <!-- Dialog Buttons: OK, New Game, Cancel (Left to Right as in screenshot) -->
@@ -423,19 +448,37 @@
 
                 <!-- Statistics Modal -->
                 <div id="statsModal" class="mac-modal-overlay">
-                    <div class="mac-dialog w-[370px] max-w-[92vw]">
+                    <div class="mac-dialog w-[560px] max-w-[96vw]">
                         <div class="mac-titlebar mb-3 -mx-4 -mt-4">
                             <span class="mac-titlebar-text">Statistics</span>
                         </div>
+                        <!-- All 24 levels in two side-by-side tables; the picked level's row is inverted -->
+                        <div class="flex gap-3 mb-2">
+                            <table class="flex-1 text-[11px] border-collapse tabular-nums">
+                                <thead>
+                                    <tr class="border-b-2 border-black">
+                                        <th class="text-right py-0.5 pr-1">Lv</th>
+                                        <th class="text-right py-0.5">Solves</th>
+                                        <th class="text-right py-0.5">Best</th>
+                                        <th class="text-right py-0.5 pr-1">Avg</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="statsTableBodyLeft"></tbody>
+                            </table>
+                            <div class="w-px bg-black"></div>
+                            <table class="flex-1 text-[11px] border-collapse tabular-nums">
+                                <thead>
+                                    <tr class="border-b-2 border-black">
+                                        <th class="text-right py-0.5 pr-1">Lv</th>
+                                        <th class="text-right py-0.5">Solves</th>
+                                        <th class="text-right py-0.5">Best</th>
+                                        <th class="text-right py-0.5 pr-1">Avg</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="statsTableBodyRight"></tbody>
+                            </table>
+                        </div>
                         <table class="w-full text-[11px] border-collapse mb-3 tabular-nums">
-                            <thead>
-                                <tr class="border-b-2 border-black">
-                                    <th class="text-left py-1">Level</th>
-                                    <th class="text-right py-1">Solves</th>
-                                    <th class="text-right py-1">Best</th>
-                                    <th class="text-right py-1">Avg</th>
-                                </tr>
-                            </thead>
                             <tbody id="statsTableBody"></tbody>
                         </table>
                         <div id="statsFooterNormal" class="flex items-center justify-between gap-2 pt-1">
@@ -696,43 +739,90 @@
         const LAYER_NARROW_BASE   = 3;
         const LAYER_NARROW_BRIDGE = 4;
 
-        // The 4 Authentic Skill Levels from the DLOG resource (Easy -> Hard)
-        const SKILL_CONFIGS = [
-            {
-                rows: 19, cols: 31,
-                allowWideBridges: false,
-                allowNarrowPlane: false,
-                allowNarrowBridges: false,
-                numWalks: 55, rampChance: 0, bridgeChance: 0,
-                label: "Level 1 (Easy): Wide paths only, no overpasses"
-            },
-            {
-                rows: 19, cols: 31,
-                allowWideBridges: true,
-                allowNarrowPlane: false,
-                allowNarrowBridges: false,
-                numWalks: 150, rampChance: 0, bridgeChance: 0.65,
-                label: "Level 2: Wide paths with 90° wide overpasses"
-            },
-            {
-                rows: 20, cols: 32,
-                allowWideBridges: true,
-                allowNarrowPlane: true,
-                allowNarrowBridges: true,
-                numWalks: 340, rampChance: 0.16, bridgeChance: 0.70,
-                label: "Level 3: Separate Narrow Upper Maze on top of Wide Maze + overpasses & ramps"
-            },
-            {
-                rows: 20, cols: 32,
-                allowWideBridges: true,
-                allowNarrowPlane: true,
-                allowNarrowBridges: true,
-                numWalks: 520, rampChance: 0.24, bridgeChance: 0.92,
-                label: "Level 4 (Hard): Maximum wide & narrow overpasses (up to 4 paths/cell) & ramp transitions"
-            }
-        ];
+        // 24 levels (ported from Amazing3D): Level 1 is a tiny flat maze, Level 24 matches the original
+        // 4-level game's Hard setting. Each new feature arrives on a small maze and grows only a little within
+        // its stage; the big mazes are saved for the final levels. Hidden tuning per level:
+        //   walksPer100   carving walks per 100 cells (fill / branchiness)
+        //   burstSteps    corridor run length before a new branch starts
+        //   turnBonus     twistiness: preference for turning
+        //   minMult       min solution moves = (rows + cols) * minMult
+        //   loops         extra openings that make more than one route (early levels)
+        //   bridgeChance / narrowBridgeChance / maxBridgeSpan   lower / upper overpass preference and longest run (1..3)
+        //   rampChance / rampPressure / rampFallback            ramp preference, forced ramp after 5 steps on one plane,
+        //                                                       chance an unwanted ramp is still offered (1 = original game)
+        //   crossTunnels / crossRamps / crossUpperTunnels       the solution must pass at least this many overpass cells,
+        //                                                       ramps and upper-plane overpass cells
+        //   upperShare / upperHeavyChance                        most of the grid that may carry upper paths (1 = no limit);
+        //                                                       chance the maze is instead built mostly on the upper plane
+        //   straightRamps  ramps only continue straight ahead (first ramp levels)
+        //   crossroads     open one 3-way junction into a 4-way crossroads (Amazing3D's covered crossroads)
+        function L(rows, cols, walksPer100, burstSteps, turnBonus, minMult, loops, o = {}) {
+            const bridge = o.bridge || 0, upper = o.upper || 0, ramp = o.ramp || 0, pressure = o.pressure || 0;
+            return {
+                rows, cols, walksPer100, burstSteps, turnBonus, minMult, loops,
+                allowWideBridges: bridge > 0,
+                allowNarrowPlane: ramp > 0 || pressure > 0,
+                allowNarrowBridges: upper > 0,
+                bridgeChance: bridge, narrowBridgeChance: upper, maxBridgeSpan: o.span || 0,
+                rampChance: ramp, rampPressure: pressure, rampFallback: (o.fallback === undefined) ? 1 : o.fallback,
+                crossTunnels: o.crossT || 0, crossRamps: o.crossR || 0, crossUpperTunnels: o.crossU || 0,
+                upperShare: (o.share === undefined) ? 1 : o.share, upperHeavyChance: o.heavy || 0,
+                straightRamps: !!o.straight, crossroads: !!o.crossroads,
+                label: o.label || '', intro: o.intro || null
+            };
+        }
 
-        let gSkillLevel = 0; // Default to Level 1 (Easy)
+        const SKILL_CONFIGS = [
+            // Flat lower plane
+            //  rows cols walks burst turn  minMult loops
+            L( 5,  9, 40, 999, 0.05, 0.60, 1, { label: 'First steps', intro: 'Find your way from the dot to the square.' }),
+            L( 7,  7, 40, 999, 0.05, 0.60, 2, { label: 'Square' }),
+
+            // (Amazing3D adds ordinary covered tunnels here; in 2D they are plain paths, plus one crossroads)
+            L( 7, 11, 40, 999, 0.05, 0.60, 2, { crossroads: true, label: 'Crossroads' }),
+            L( 9,  9, 40, 999, 0.05, 0.60, 2, { crossroads: true, label: 'Square' }),
+            L( 9, 13, 40, 999, 0.08, 0.65, 2, { crossroads: true, label: 'Bigger' }),
+
+            // Overpasses (Amazing3D's non-Euclidean crossings)
+            L( 7, 11, 35, 22, 0.10, 0.75, 2, { bridge: 0.25, span: 1, crossT: 1, crossroads: true, label: 'Overpasses',
+                intro: 'New: paths that cross over each other.' }),
+            L( 9,  9, 35, 22, 0.10, 0.75, 2, { bridge: 0.40, span: 1, crossT: 1, crossroads: true, label: 'Square' }),
+            L( 9, 13, 35, 22, 0.10, 0.75, 1, { bridge: 0.50, span: 2, crossT: 1, crossroads: true, label: 'Longer overpasses' }),
+            L(11, 11, 35, 22, 0.10, 0.75, 1, { bridge: 0.60, span: 3, crossT: 1, crossroads: true, label: 'Square' }),
+            L(11, 14, 35, 22, 0.10, 0.75, 1, { bridge: 0.65, span: 3, crossT: 1, crossroads: true, label: 'More overpasses' }),
+
+            // Narrow upper paths and ramps
+            L( 9,  9, 40, 18, 0.15, 0.85, 1, { bridge: 0.30, span: 3, ramp: 0.015, pressure: 0.05, fallback: 0.15, crossR: 1, share: 0.15, heavy: 0.35, straight: true, crossroads: true,
+                label: 'Upper paths', intro: 'New: narrow upper paths. Ramps lead up to them.' }),
+            L( 9, 13, 40, 18, 0.15, 0.85, 1, { bridge: 0.45, span: 3, ramp: 0.025, pressure: 0.10, fallback: 0.25, crossR: 1, share: 0.25, heavy: 0.35, straight: true, crossroads: true, label: 'More ramps' }),
+            L(11, 11, 40, 18, 0.15, 0.85, 0, { bridge: 0.55, span: 3, ramp: 0.04, pressure: 0.15, fallback: 0.40, crossR: 1, share: 0.35, heavy: 0.30, straight: true, crossroads: true, label: 'Square' }),
+            L(11, 14, 40, 18, 0.15, 0.85, 0, { bridge: 0.60, span: 3, ramp: 0.06, pressure: 0.22, fallback: 0.55, crossR: 1, share: 0.45, heavy: 0.30, straight: true, crossroads: true, label: 'Busier' }),
+
+            // Overpasses on the upper paths
+            L( 9, 13, 53, 14, 0.18, 0.85, 0, { bridge: 0.55, span: 3, upper: 0.50, ramp: 0.08, pressure: 0.30, fallback: 0.70, crossU: 1, share: 0.40, crossroads: true,
+                label: 'Upper overpasses', intro: 'New: upper paths cross over each other too.' }),
+            L(11, 11, 53, 14, 0.18, 0.85, 0, { bridge: 0.60, span: 3, upper: 0.60, ramp: 0.10, pressure: 0.35, fallback: 0.85, crossU: 1, share: 0.55, crossroads: true, label: 'Square' }),
+            L(11, 14, 53, 14, 0.18, 0.85, 0, { bridge: 0.65, span: 3, upper: 0.65, ramp: 0.12, pressure: 0.40, crossU: 1, share: 0.70, crossroads: true, label: 'Busier' }),
+
+            // Everything, growing to full size
+            L(13, 13, 65, 14, 0.20, 0.95, 0, { bridge: 0.70, span: 3, upper: 0.70, ramp: 0.16, pressure: 0.45, crossT: 1, crossR: 1, share: 0.85, crossroads: true, label: 'Mixed' }),
+            L(13, 21, 65, 14, 0.20, 0.95, 0, { bridge: 0.72, span: 3, upper: 0.72, ramp: 0.16, pressure: 0.45, crossT: 1, crossR: 1, crossroads: true, label: 'Wider' }),
+            L(15, 25, 65, 14, 0.20, 0.95, 0, { bridge: 0.78, span: 3, upper: 0.78, ramp: 0.18, pressure: 0.45, crossT: 1, crossR: 1, crossroads: true, label: 'Bigger' }),
+            L(17, 17, 81, 14, 0.22, 0.98, 0, { bridge: 0.82, span: 3, upper: 0.82, ramp: 0.20, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Denser' }),
+            L(19, 31, 81, 14, 0.22, 1.02, 0, { bridge: 0.86, span: 3, upper: 0.86, ramp: 0.21, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Full size' }),
+            L(24, 24, 81, 14, 0.22, 1.02, 0, { bridge: 0.90, span: 3, upper: 0.90, ramp: 0.22, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Big square' }),
+            L(20, 32, 81.25, 14, 0.18, 1.05, 0, { bridge: 0.92, span: 3, upper: 0.92, ramp: 0.24, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Hard' })
+        ];
+        const LEVEL_COUNT = SKILL_CONFIGS.length;
+        const LAST_LEVEL = LEVEL_COUNT - 1;
+
+        const SURPRISE_PAIR_CHANCE = 0.45;      // chance per maze of first trying a back-to-back / End-just-ahead pair
+        const SURPRISE_MIN_SHARE = 0.70;        // ...whose route is at least this share of the maze's longest
+        const UPPER_HEAVY_GROUND_SHARE = 0.30;  // lower-plane cells kept in a "mostly upper" maze
+        let gBuildUpperHeavy = false;
+
+        let gSkillLevel = 0;   // Level of the maze being played (0 = Level 1)
+        let gPendingLevel = 0; // Level picked with the stepper; New builds it
         let gMaxRow = 19;
         let gMaxCol = 31;
         let gZoomMode = 0;   // 0 = Auto (largest fitting integer device-pixel multiple), 1/2/3 = fixed integer device scale
@@ -789,9 +879,20 @@
             }
         }
 
+        // Small early-level mazes are drawn at a whole-number 2x or 3x on top of the fixed zoom modes, so they
+        // fill about as much screen as the full-size (Level 24) maze would. Auto zoom already fills the window.
+        function getSmallMazeZoom() {
+            const fullW = MARGIN_X * 2 + 32 * TILE_STRIDE;  // Level 24 is 20 x 32 cells
+            const fullH = MARGIN_Y * 2 + 20 * TILE_STRIDE;
+            for (let z = 3; z >= 2; z--) {
+                if (fbWidth * z <= fullW && fbHeight * z <= fullH) return z;
+            }
+            return 1;
+        }
+
         function getEffectiveIntScale() {
             const dpr = window.devicePixelRatio || 1;
-            if (gZoomMode > 0) return gZoomMode;
+            if (gZoomMode > 0) return gZoomMode * getSmallMazeZoom();
             const maxWDev = Math.max(fbWidth, Math.floor(Math.min(window.innerWidth - 48, 1088) * dpr));
             const maxHDev = Math.max(fbHeight, Math.floor((window.innerHeight - 210) * dpr));
             return Math.max(1, Math.floor(Math.min(maxWDev / fbWidth, maxHDev / fbHeight)));
@@ -803,7 +904,7 @@
             canvas.style.width = `${(fbWidth * intScale) / dpr}px`;
             canvas.style.height = `${(fbHeight * intScale) / dpr}px`;
             const btn = document.getElementById('btnZoomToggle');
-            if (btn) btn.textContent = (gZoomMode === 0) ? `Zoom: Auto (${intScale}x)` : `Zoom: ${intScale}x`;
+            if (btn) btn.textContent = (gZoomMode === 0) ? `Zoom: Auto (${intScale}x)` : `Zoom: ${gZoomMode}x`;
         }
         window.addEventListener('resize', applyCanvasZoom);
 
@@ -1482,8 +1583,16 @@
                 return GetSquare(r, c, baseLayer) === 0 && GetSquare(r, c, bridgeLayer) === 0;
             };
 
+            // A plain lower-plane cell: carved, not a ramp, nothing over it.
+            const isPlainGround = (r, c) =>
+                r >= 1 && r <= gMaxRow && c >= 1 && c <= gMaxCol && !IsRamp(r, c) &&
+                (GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) !== 0 &&
+                (GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) === 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) === 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) === 0;
+
             // Helper: Find a 90° overpass bridge move on the SAME plane (`baseLayer` = 1 or 3)
-            // Crossing 1, 2, or 3 parallel perpendicular corridors on `baseLayer` using `bridgeLayer` (2 or 4)
+            // Crossing up to `cfg.maxBridgeSpan` (1..3) parallel perpendicular corridors using `bridgeLayer` (2 or 4)
             function findSamePlaneBridgeMove(r, c, baseLayer, dir) {
                 if (baseLayer === LAYER_WIDE_BASE && !cfg.allowWideBridges) return null;
                 if (baseLayer === LAYER_NARROW_BASE && !cfg.allowNarrowBridges) return null;
@@ -1491,8 +1600,9 @@
                 const bridgeLayer = bridgeLayerOfPlane(baseLayer);
                 const mids = [];
                 let cur = { r, c };
+                const maxSpan = Math.max(1, Math.min(3, cfg.maxBridgeSpan || 3));
 
-                for (let span = 1; span <= 3; span++) {
+                for (let span = 1; span <= maxSpan; span++) {
                     const mid = stepCoord(cur.r, cur.c, dir);
                     if (!IsBridge(mid.r, mid.c, baseLayer, dir)) {
                         break;
@@ -1513,11 +1623,46 @@
                 return null;
             }
 
+            // Early upper-path levels keep the upper plane to a small share of the maze ...or, sometimes, the
+            // other way round: a "mostly upper" maze climbs early and keeps only a little lower-plane ground.
+            // Decided once per maze, so a rebuild (retry) keeps the same kind of maze; after 12 rebuilds it gives
+            // up on being mostly upper so Start and End can always be placed on the lower plane.
+            if (retryDepth === 0) gBuildUpperHeavy = cfg.upperHeavyChance > 0 && Math.random() < cfg.upperHeavyChance;
+            if (retryDepth >= 12) gBuildUpperHeavy = false;
+            const upperHeavy = gBuildUpperHeavy;
+            const rampChance = upperHeavy ? Math.max(cfg.rampChance, 0.35) : cfg.rampChance;
+            const rampPressure = upperHeavy ? Math.max(cfg.rampPressure, 0.60) : cfg.rampPressure;
+            const rampFallback = upperHeavy ? 1 : cfg.rampFallback;
+            const groundCellLimit = Math.max(8, Math.round(UPPER_HEAVY_GROUND_SHARE * gMaxRow * gMaxCol));
+            const upperCellLimit = Math.max(4, Math.round(cfg.upperShare * gMaxRow * gMaxCol));
+
+            function groundPlaneFull() {
+                if (!upperHeavy) return false;
+                let n = 0;
+                for (let r = 1; r <= gMaxRow; r++)
+                    for (let c = 1; c <= gMaxCol; c++)
+                        if ((GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) !== 0) n++;
+                return n >= groundCellLimit;
+            }
+
+            function upperPlaneFull() {
+                if (upperHeavy || cfg.upperShare >= 1) return false;
+                let n = 0;
+                for (let r = 1; r <= gMaxRow; r++)
+                    for (let c = 1; c <= gMaxCol; c++)
+                        if ((GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) !== 0 || (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) !== 0) n++;
+                return n >= upperCellLimit;
+            }
+
             // Compute all valid `NEIGHBOR` moves from `(r, c, l)` where `l` is `LAYER_WIDE_BASE` (1) or `LAYER_NARROW_BASE` (3)
             function getAvailableMoves(r, c, l, lastDir, stepsOnCurrentPlane) {
                 const otherPlaneBase = (l === LAYER_WIDE_BASE) ? LAYER_NARROW_BASE : LAYER_WIDE_BASE;
                 const moves = [];
                 const curIsRamp = IsRamp(r, c);
+                // Once a plane has its share, stop climbing onto it and stop growing it (except to land off a ramp).
+                const upperFull = upperPlaneFull();
+                const groundFull = groundPlaneFull();
+                const blockGrowth = ((upperFull && l === LAYER_NARROW_BASE) || (groundFull && l === LAYER_WIDE_BASE)) && !curIsRamp;
                 const rampEntryMask = curIsRamp ? (GetSquare(r, c, otherPlaneBase) & 0x0F) : 0;
 
                 const dirs = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
@@ -1530,8 +1675,8 @@
 
                     // 1. Same-plane flat move (`LAYER_WIDE_BASE` or `LAYER_NARROW_BASE`)
                     //    Narrow paths (`LAYER_NARROW_BASE`) can go right on top of Wide paths below!
-                    if (isPlaneBaseFree(nr, nc, l)) {
-                        const turnBonus = (dir !== lastDir) ? 0.18 : 0;
+                    if (isPlaneBaseFree(nr, nc, l) && !blockGrowth) {
+                        const turnBonus = (dir !== lastDir) ? cfg.turnBonus : 0;
                         // Slight bonus when Narrow path weaves over existing Wide paths below!
                         const weaveBonus = (l === LAYER_NARROW_BASE && GetSquare(nr, nc, LAYER_WIDE_BASE) !== 0) ? 0.25 : 0;
                         moves.push({
@@ -1545,9 +1690,10 @@
 
                     // 2. Same-plane 90° Overpass Bridge (`LAYER_WIDE_BRIDGE` or `LAYER_NARROW_BRIDGE`)
                     //    Wide paths cross Wide paths at 90°; Narrow paths cross Narrow paths at 90°!
-                    const br = findSamePlaneBridgeMove(r, c, l, dir);
+                    const br = blockGrowth ? null : findSamePlaneBridgeMove(r, c, l, dir);
                     if (br) {
-                        const bridgeBoost = (Math.random() < cfg.bridgeChance) ? 1.35 : 0.40;
+                        const chance = (l === LAYER_WIDE_BASE) ? cfg.bridgeChance : cfg.narrowBridgeChance;
+                        const bridgeBoost = (Math.random() < chance) ? 1.35 : 0.40;
                         moves.push({
                             type: 'bridge',
                             dir,
@@ -1563,14 +1709,15 @@
                     // 3. Diagonal Ramp transition between Wide Plane (1) and Narrow Plane (3)
                     //    Requires `(nr, nc)` to be completely empty on both planes so the 45° funnel is unobstructed
                     if (cfg.allowNarrowPlane && !curIsRamp &&
+                        !(upperFull && l === LAYER_WIDE_BASE) && !(groundFull && l === LAYER_NARROW_BASE) &&
                         nr > 1 && nr < gMaxRow && nc > 1 && nc < gMaxCol &&
                         isCellCompletelyEmpty(nr, nc)) {
 
-                        // Ensure the ramp has a valid exit on `otherPlaneBase`
+                        // Ensure the ramp has a valid exit on `otherPlaneBase` (straight ahead only on the first ramp levels)
                         let canExitRamp = false;
                         for (let ed = 0; ed < 4; ed++) {
                             if (ed === DirOpp(dir)) continue;
-                            if (gSkillLevel === 2 && ed !== dir) continue;
+                            if (cfg.straightRamps && ed !== dir) continue;
                             const after = stepCoord(nr, nc, ed);
                             if (isPlaneBaseFree(after.r, after.c, otherPlaneBase) ||
                                 findSamePlaneBridgeMove(nr, nc, otherPlaneBase, ed) !== null) {
@@ -1580,16 +1727,20 @@
                         }
 
                         if (canExitRamp) {
-                            const shouldRamp = (Math.random() < cfg.rampChance) ||
-                                               (stepsOnCurrentPlane >= 5 && Math.random() < 0.45);
+                            const shouldRamp = (groundFull && l === LAYER_WIDE_BASE) ||
+                                               (Math.random() < rampChance) ||
+                                               (stepsOnCurrentPlane >= 5 && Math.random() < rampPressure);
                             const rampBoost = shouldRamp ? 0.90 : -0.30;
-                            moves.push({
-                                type: 'ramp_step',
-                                dir,
-                                nr, nc,
-                                nl: otherPlaneBase,
-                                priority: Math.random() + rampBoost
-                            });
+                            // Unwanted ramps are only sometimes offered as a low-priority move (always, in the original game)
+                            if (shouldRamp || Math.random() < rampFallback) {
+                                moves.push({
+                                    type: 'ramp_step',
+                                    dir,
+                                    nr, nc,
+                                    nl: otherPlaneBase,
+                                    priority: Math.random() + rampBoost
+                                });
+                            }
                         }
                     }
                 }
@@ -1601,28 +1752,32 @@
             const allCarvedNodes = [];
 
             // INITMAZE: Seed the initial cell on the Wide Lower Plane near a boundary edge
+            // (kept at least one cell in from the corners, even on the smallest mazes)
             const edgeChoice = Math.floor(Math.random() * 4);
+            const pickAlong = (n) => (n >= 5) ? Math.floor(Math.random() * (n - 4)) + 3 : Math.max(1, Math.ceil(n / 2));
             let seedR = 1, seedC = 1;
             if (edgeChoice === 0) {
                 seedR = 1;
-                seedC = Math.floor(Math.random() * (gMaxCol - 4)) + 3;
+                seedC = pickAlong(gMaxCol);
             } else if (edgeChoice === 1) {
                 seedR = gMaxRow;
-                seedC = Math.floor(Math.random() * (gMaxCol - 4)) + 3;
+                seedC = pickAlong(gMaxCol);
             } else if (edgeChoice === 2) {
-                seedR = Math.floor(Math.random() * (gMaxRow - 4)) + 3;
+                seedR = pickAlong(gMaxRow);
                 seedC = gMaxCol;
             } else {
-                seedR = Math.floor(Math.random() * (gMaxRow - 4)) + 3;
+                seedR = pickAlong(gMaxRow);
                 seedC = 1;
             }
 
             activeNodes.push({ r: seedR, c: seedC, l: LAYER_WIDE_BASE });
             allCarvedNodes.push({ r: seedR, c: seedC, l: LAYER_WIDE_BASE });
 
-            const maxStepsPerBurst = (gSkillLevel === 0) ? 999 : (gSkillLevel === 1 ? 22 : 14);
+            const maxStepsPerBurst = Math.max(1, cfg.burstSteps);
+            // Carving walks scale with the maze area so small mazes fill up as fully as big ones
+            const numWalks = Math.max(6, Math.round(cfg.walksPer100 * gMaxRow * gMaxCol / 100));
 
-            for (let walkIdx = 0; walkIdx < cfg.numWalks && activeNodes.length > 0; walkIdx++) {
+            for (let walkIdx = 0; walkIdx < numWalks && activeNodes.length > 0; walkIdx++) {
                 const pickIdx = Math.floor(Math.random() * activeNodes.length);
                 const origin = activeNodes[pickIdx];
 
@@ -1649,8 +1804,10 @@
                             PutSquare(r, c, LAYER_WIDE_BASE, GetSquare(r, c, LAYER_WIDE_BASE) & ~0x80);
                             PutSquare(r, c, LAYER_NARROW_BASE, GetSquare(r, c, LAYER_NARROW_BASE) & ~0x80);
                         }
-                        const deadIdx = activeNodes.findIndex(n => n.r === r && n.c === c && n.l === l);
-                        if (deadIdx !== -1) activeNodes.splice(deadIdx, 1);
+                        for (let i = activeNodes.length - 1; i >= 0; i--) {
+                            const n = activeNodes[i];
+                            if (n.r === r && n.c === c && n.l === l) activeNodes.splice(i, 1);
+                        }
                         break;
                     }
 
@@ -1694,40 +1851,11 @@
                 }
             }
 
-            // MARKENDS: Select two well-separated dead-ends on LAYER_WIDE_BASE (where no Narrow path is directly on top)
-            // so the full 8x8 Start Circle (●) and End Square (■) are completely unobstructed!
-            const wideDeadEnds = [];
-            for (let r = 1; r <= gMaxRow; r++) {
-                for (let c = 1; c <= gMaxCol; c++) {
-                    if (IsRamp(r, c)) continue;
-                    if ((GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) !== 0) continue;
-                    if ((GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) !== 0) continue;
-                    if ((GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) !== 0) continue;
-                    const mask = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
-                    if (mask === 1 || mask === 2 || mask === 4 || mask === 8) {
-                        const isBorder = (r === 1 || r === gMaxRow || c === 1 || c === gMaxCol);
-                        wideDeadEnds.push({ r, c, layer: LAYER_WIDE_BASE, isBorder });
-                    }
-                }
-            }
-
-            if (wideDeadEnds.length < 2) {
-                for (let r = 1; r <= gMaxRow; r++) {
-                    for (let c = 1; c <= gMaxCol; c++) {
-                        if (!IsRamp(r, c) &&
-                            (GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) !== 0 &&
-                            (GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) === 0 &&
-                            (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) === 0) {
-                            wideDeadEnds.push({ r, c, layer: LAYER_WIDE_BASE, isBorder: false });
-                        }
-                    }
-                }
-            }
+            const nodeKey = (n) => `${n.r},${n.c},${n.layer}`;
 
             function computeMoveDistancesFrom(origin) {
                 const distMap = new Map();
-                const startKey = `${origin.r},${origin.c},${origin.layer}`;
-                distMap.set(startKey, 0);
+                distMap.set(nodeKey(origin), 0);
                 const q = [{ r: origin.r, c: origin.c, layer: origin.layer, d: 0 }];
                 let head = 0;
                 while (head < q.length) {
@@ -1735,7 +1863,7 @@
                     for (let dir = 0; dir < 4; dir++) {
                         const step = canMove(cur.r, cur.c, cur.layer, dir);
                         if (!step) continue;
-                        const k = `${step.r},${step.c},${step.layer}`;
+                        const k = nodeKey(step);
                         if (!distMap.has(k)) {
                             distMap.set(k, cur.d + 1);
                             q.push({ r: step.r, c: step.c, layer: step.layer, d: cur.d + 1 });
@@ -1745,20 +1873,161 @@
                 return distMap;
             }
 
-            const minMult = (gSkillLevel === 3) ? 1.05 : 0.85;
-            const minSolutionMoves = Math.max(12, Math.floor((gMaxRow + gMaxCol) * minMult));
+            // Shortest route (list of {r, c, layer}, both ends included) or [] when unreachable
+            function findShortestPath(a, b) {
+                const prev = new Map();
+                const startK = nodeKey(a), goalK = nodeKey(b);
+                prev.set(startK, null);
+                const q = [{ r: a.r, c: a.c, layer: a.layer }];
+                let head = 0;
+                while (head < q.length) {
+                    const cur = q[head++];
+                    const ck = nodeKey(cur);
+                    if (ck === goalK) {
+                        const path = [];
+                        let k = ck, node = cur;
+                        while (node) {
+                            path.push(node);
+                            k = prev.get(k);
+                            node = k ? (() => { const [pr, pc, pl] = k.split(',').map(Number); return { r: pr, c: pc, layer: pl }; })() : null;
+                        }
+                        return path.reverse();
+                    }
+                    for (let dir = 0; dir < 4; dir++) {
+                        const step = canMove(cur.r, cur.c, cur.layer, dir);
+                        if (!step) continue;
+                        const sk = nodeKey(step);
+                        if (prev.has(sk)) continue;
+                        prev.set(sk, ck);
+                        q.push({ r: step.r, c: step.c, layer: step.layer });
+                    }
+                }
+                return [];
+            }
+
+            // Loops: open a few walls between plain lower-plane cells that are far apart along the maze,
+            // so early levels have more than one route and a wrong turn is not a long backtrack.
+            if (cfg.loops > 0) {
+                const wallCandidates = [];
+                for (let r = 1; r <= gMaxRow; r++) {
+                    for (let c = 1; c <= gMaxCol; c++) {
+                        if (!isPlainGround(r, c)) continue;
+                        for (const d of [DIR_RIGHT, DIR_DOWN]) {
+                            const n = stepCoord(r, c, d);
+                            if (isPlainGround(n.r, n.c) && !MemberOf(d, r, c, LAYER_WIDE_BASE)) wallCandidates.push({ r, c, d });
+                        }
+                    }
+                }
+                const minLoopLen = Math.max(6, Math.floor((gMaxRow + gMaxCol) / 3));
+                let opened = 0, attempts = 0;
+                while (opened < cfg.loops && wallCandidates.length > 0 && attempts < 60) {
+                    attempts++;
+                    const w = wallCandidates.splice(Math.floor(Math.random() * wallCandidates.length), 1)[0];
+                    const n = stepCoord(w.r, w.c, w.d);
+                    const around = findShortestPath({ r: w.r, c: w.c, layer: LAYER_WIDE_BASE }, { r: n.r, c: n.c, layer: LAYER_WIDE_BASE }).length - 1;
+                    if (around < minLoopLen) continue;
+                    MarkSquare(w.r, w.c, LAYER_WIDE_BASE, w.d);
+                    MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(w.d));
+                    opened++;
+                }
+            }
+
+            // Does the route from a to b pass over the overpasses / up the ramps this level is meant to teach?
+            function meetsCrossingRequirement(a, b) {
+                if (cfg.crossTunnels <= 0 && cfg.crossRamps <= 0 && cfg.crossUpperTunnels <= 0) return true;
+                const tunnelCells = new Set(), upperTunnelCells = new Set(), rampCells = new Set();
+                for (const n of findShortestPath(a, b)) {
+                    const key = n.r * 1000 + n.c;
+                    if (IsRamp(n.r, n.c)) { rampCells.add(key); continue; }
+                    const baseL = baseLayerOfPlane(n.layer);
+                    const bridgeL = bridgeLayerOfPlane(n.layer);
+                    const isCrossing = (GetSquare(n.r, n.c, baseL) & 0x0F) !== 0 && (GetSquare(n.r, n.c, bridgeL) & 0x0F) !== 0;
+                    if (!isCrossing) continue;
+                    tunnelCells.add(key);
+                    if (baseL === LAYER_NARROW_BASE) upperTunnelCells.add(key);
+                }
+                return tunnelCells.size >= cfg.crossTunnels &&
+                       rampCells.size >= cfg.crossRamps &&
+                       upperTunnelCells.size >= cfg.crossUpperTunnels;
+            }
+
+            // Leaving Start through its only opening, is End within 3 cells straight ahead (at most one cell to the side)?
+            function endAheadOfStart(start, end) {
+                const m = GetSquare(start.r, start.c, LAYER_WIDE_BASE) & 0x0F;
+                const d = (m === 1) ? 0 : (m === 2) ? 1 : (m === 4) ? 2 : (m === 8) ? 3 : -1;
+                if (d < 0) return false;
+                const f = stepCoord(0, 0, d);
+                const dr = end.r - start.r, dc = end.c - start.c;
+                const ahead = dr * f.r + dc * f.c;
+                const side = Math.abs(dr * f.c - dc * f.r);
+                return ahead >= 1 && ahead <= 3 && side <= 1;
+            }
+
+            // "Surprise" pairs: Start and End back to back across one wall, or End just ahead of Start.
+            function isSurprisePair(a, b) {
+                const backToBack = Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
+                return backToBack || endAheadOfStart(a, b) || endAheadOfStart(b, a);
+            }
+
+            // MARKENDS: Select two well-separated dead-ends on LAYER_WIDE_BASE (where no bridge or narrow path is on top)
+            // so the Start Circle (●) and End Square (■) are always true dead ends on the lower plane, never under an overpass!
+            function collectCleanWideDeadEnds() {
+                const list = [];
+                for (let r = 1; r <= gMaxRow; r++) {
+                    for (let c = 1; c <= gMaxCol; c++) {
+                        if (!isPlainGround(r, c)) continue;
+                        const mask = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
+                        if (mask === 1 || mask === 2 || mask === 4 || mask === 8) {
+                            const isBorder = (r === 1 || r === gMaxRow || c === 1 || c === gMaxCol);
+                            list.push({ r, c, layer: LAYER_WIDE_BASE, isBorder });
+                        }
+                    }
+                }
+                return list;
+            }
+
+            let wideDeadEnds = collectCleanWideDeadEnds();
+
+            // If dense bridges/ramps left fewer than 2 unobstructed dead ends, carve clean 1-cell dead-end spurs
+            // into empty cells instead of falling back to non-dead-end Start/End squares.
+            if (wideDeadEnds.length < 2) {
+                const candidates = [];
+                for (let r = 1; r <= gMaxRow; r++) {
+                    for (let c = 1; c <= gMaxCol; c++) {
+                        if (IsRamp(r, c)) continue;
+                        if ((GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) === 0) continue;
+                        for (let d = 0; d < 4; d++) {
+                            const nb = stepCoord(r, c, d);
+                            if (isCellCompletelyEmpty(nb.r, nb.c)) {
+                                candidates.push({ r, c, d, nr: nb.r, nc: nb.c });
+                            }
+                        }
+                    }
+                }
+                while (wideDeadEnds.length < 2 && candidates.length > 0) {
+                    const idx = Math.floor(Math.random() * candidates.length);
+                    const pick = candidates.splice(idx, 1)[0];
+                    if (!isCellCompletelyEmpty(pick.nr, pick.nc)) continue;
+                    MarkSquare(pick.r, pick.c, LAYER_WIDE_BASE, pick.d);
+                    MarkSquare(pick.nr, pick.nc, LAYER_WIDE_BASE, DirOpp(pick.d));
+                    wideDeadEnds = collectCleanWideDeadEnds();
+                }
+            }
+
+            const minSolutionMoves = Math.max(8, Math.floor((gMaxRow + gMaxCol) * cfg.minMult));
 
             if (wideDeadEnds.length >= 2) {
                 const longPairs = [];
                 let bestPair = null;
                 let bestMoves = -1;
 
+                // Evaluate pairs of clean dead ends by actual shortest-path maze moves
                 for (let i = 0; i < wideDeadEnds.length; i++) {
                     const a = wideDeadEnds[i];
                     const distMap = computeMoveDistancesFrom(a);
                     for (let j = i + 1; j < wideDeadEnds.length; j++) {
                         const b = wideDeadEnds[j];
-                        const moves = distMap.get(`${b.r},${b.c},${b.layer}`);
+                        const moves = distMap.get(nodeKey(b));
                         if (moves === undefined) continue;
                         const score = moves + (a.isBorder ? 4 : 0) + (b.isBorder ? 4 : 0);
                         if (moves > bestMoves || (moves === bestMoves && bestPair && score > bestPair.score)) {
@@ -1780,11 +2049,59 @@
                 if (longPairs.length > 0) {
                     longPairs.sort((p, q) => q.score - p.score);
                     const topCount = Math.max(1, Math.ceil(longPairs.length * 0.35));
-                    chosen = longPairs[Math.floor(Math.random() * topCount)];
+
+                    // Start and End close together are only fun when the way between them is long: never use one
+                    // whose route is short compared with the longest route in this maze.
+                    const longSurpriseMoves = Math.max(minSolutionMoves, Math.ceil(bestMoves * SURPRISE_MIN_SHARE));
+                    for (let i = longPairs.length - 1; i >= 0; i--) {
+                        if (longPairs[i].moves < longSurpriseMoves && isSurprisePair(longPairs[i].a, longPairs[i].b)) longPairs.splice(i, 1);
+                    }
+                    if (longPairs.length === 0) longPairs.push(bestPair);
+                    const top = Math.min(topCount, longPairs.length);
+
+                    // Prefer a top pair whose route uses this level's features; then any long pair; else rebuild.
+                    const shuffle = (arr) => {
+                        for (let i = arr.length - 1; i > 0; i--) {
+                            const j = Math.floor(Math.random() * (i + 1));
+                            [arr[i], arr[j]] = [arr[j], arr[i]];
+                        }
+                        return arr;
+                    };
+                    let order = [];
+                    for (let i = 0; i < top; i++) order.push(i);
+                    shuffle(order);
+                    for (let i = top; i < longPairs.length; i++) order.push(i);
+
+                    // Sometimes try a "surprise" pair first: back to back, or End just ahead of Start,
+                    // with the long way round between them.
+                    if (Math.random() < SURPRISE_PAIR_CHANCE) {
+                        const special = [];
+                        for (let i = 0; i < longPairs.length; i++) {
+                            if (longPairs[i].moves >= longSurpriseMoves && isSurprisePair(longPairs[i].a, longPairs[i].b)) special.push(i);
+                        }
+                        shuffle(special);
+                        const specialSet = new Set(special);
+                        order = special.concat(order.filter(i => !specialSet.has(i)));
+                    }
+
+                    let found = -1, checks = 0;
+                    for (const i of order) {
+                        if (checks++ >= 150) break;
+                        if (meetsCrossingRequirement(longPairs[i].a, longPairs[i].b)) { found = i; break; }
+                    }
+                    if (found < 0 && retryDepth < 20) {
+                        MakeMaze(retryDepth + 1);
+                        return;
+                    }
+                    chosen = longPairs[found >= 0 ? found : Math.floor(Math.random() * top)];
                 }
 
                 if (chosen) {
-                    const flip = Math.random() < 0.5;
+                    let flip = Math.random() < 0.5;
+                    // If End lies just ahead of one of the two ends, start there.
+                    const aSeesB = endAheadOfStart(chosen.a, chosen.b);
+                    const bSeesA = endAheadOfStart(chosen.b, chosen.a);
+                    if (aSeesB !== bSeesA) flip = bSeesA;
                     const sNode = flip ? chosen.b : chosen.a;
                     const eNode = flip ? chosen.a : chosen.b;
                     gStartPos = { r: sNode.r, c: sNode.c, layer: LAYER_WIDE_BASE };
@@ -1797,15 +2114,72 @@
                 MakeMaze(retryDepth + 1);
                 return;
             } else {
-                gStartPos = { r: seedR, c: seedC, layer: LAYER_WIDE_BASE };
-                const lastNode = allCarvedNodes[allCarvedNodes.length - 1];
-                gEndPos = { r: lastNode.r, c: lastNode.c, layer: LAYER_WIDE_BASE };
+                // Last resort: the two plain lower-plane cells farthest apart (Start and End always stay on the lower plane)
+                const ground = new Set();
+                for (let r = 1; r <= gMaxRow; r++)
+                    for (let c = 1; c <= gMaxCol; c++)
+                        if (isPlainGround(r, c)) ground.add(nodeKey({ r, c, layer: LAYER_WIDE_BASE }));
+                const farthestGround = (from) => {
+                    let best = from, bestD = -1;
+                    for (const [k, d] of computeMoveDistancesFrom(from)) {
+                        if (d > bestD && ground.has(k)) {
+                            const [pr, pc, pl] = k.split(',').map(Number);
+                            bestD = d;
+                            best = { r: pr, c: pc, layer: pl };
+                        }
+                    }
+                    return best;
+                };
+                if (ground.size >= 2) {
+                    const [fr, fc] = ground.values().next().value.split(',').map(Number);
+                    const a = farthestGround({ r: fr, c: fc, layer: LAYER_WIDE_BASE });
+                    gStartPos = a;
+                    gEndPos = farthestGround(a);
+                } else {
+                    gStartPos = { r: seedR, c: seedC, layer: LAYER_WIDE_BASE };
+                    const lastNode = allCarvedNodes[allCarvedNodes.length - 1];
+                    gEndPos = { r: lastNode.r, c: lastNode.c, layer: LAYER_WIDE_BASE };
+                }
+            }
+
+            // Crossroads: tree mazes almost never have 4-way junctions, so on levels that have them open the
+            // missing side of one 3-way junction onto a plain neighbour (never Start or End). (In Amazing3D this
+            // cell is also roofed over as an ordinary covered tunnel; the 2D map simply draws a crossroads.)
+            if (cfg.crossroads) {
+                const openCount = (m) => ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+                const threeWays = [];
+                for (let r = 1; r <= gMaxRow; r++) {
+                    for (let c = 1; c <= gMaxCol; c++) {
+                        if (!isPlainGround(r, c)) continue;
+                        const m = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
+                        if (openCount(m) !== 3) continue;
+                        let d = 0;
+                        while ((m & (1 << d)) !== 0) d++;
+                        const n = stepCoord(r, c, d);
+                        if (!isPlainGround(n.r, n.c)) continue;
+                        if ((n.r === gStartPos.r && n.c === gStartPos.c) || (n.r === gEndPos.r && n.c === gEndPos.c)) continue;
+                        threeWays.push({ r, c, d });
+                    }
+                }
+                if (threeWays.length > 0) {
+                    const t = threeWays[Math.floor(Math.random() * threeWays.length)];
+                    const n = stepCoord(t.r, t.c, t.d);
+                    MarkSquare(t.r, t.c, LAYER_WIDE_BASE, t.d);
+                    MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(t.d));
+                    // Keep it only if the route still teaches this level's features and stays long enough.
+                    if (!meetsCrossingRequirement(gStartPos, gEndPos) ||
+                        findShortestPath(gStartPos, gEndPos).length - 1 < minSolutionMoves) {
+                        PutSquare(t.r, t.c, LAYER_WIDE_BASE, GetSquare(t.r, t.c, LAYER_WIDE_BASE) & ~(1 << t.d));
+                        PutSquare(n.r, n.c, LAYER_WIDE_BASE, GetSquare(n.r, n.c, LAYER_WIDE_BASE) & ~(1 << DirOpp(t.d)));
+                    }
+                }
             }
 
             gPlayer = { ...gStartPos };
             gPathHistory = [{ ...gStartPos }];
 
             document.getElementById('statusText').textContent = 'DRAG ● TO ■';
+            if (retryDepth === 0 && typeof updateWindowTitle === 'function') updateWindowTitle();
             updateLayerIndicator();
             RenderEntireMaze();
         }
@@ -1970,12 +2344,11 @@
             }
             showPenguin = true;
             document.getElementById('statusText').textContent = solutionUsedThisMaze ? 'SOLVED (W/ SOL)' : 'SOLVED!';
-            document.getElementById('windowTitle').textContent = 'Maze - Solved!';
+            document.getElementById('windowTitle').textContent = `Level ${gSkillLevel + 1} - Solved!`;
             RenderEntireMaze();
+            updateLevelControls();
             setTimeout(() => {
-                if (!gPigMode) {
-                    document.getElementById('windowTitle').textContent = 'Maze';
-                }
+                if (!gPigMode) updateWindowTitle();
             }, 2200);
         }
 
@@ -2167,7 +2540,7 @@
             if (document.querySelector('.mac-modal-overlay.open')) return;
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
                 e.preventDefault();
-                MakeMaze();
+                startNewMazeWithPendingLevel();
                 return;
             }
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -2176,6 +2549,20 @@
                 return;
             }
             switch (e.key) {
+                case '[':
+                    e.preventDefault();
+                    stepPendingLevel(-1);
+                    break;
+                case ']':
+                    e.preventDefault();
+                    stepPendingLevel(1);
+                    break;
+                case 'Enter':
+                    if (isNextLevelOffered()) {
+                        e.preventDefault();
+                        startNewMazeWithPendingLevel();
+                    }
+                    break;
                 case 'ArrowLeft':
                 case 'a':
                 case 'A':
@@ -2228,29 +2615,169 @@
             menuItems.forEach(i => i.classList.remove('active'));
         });
 
-        // Build the 4 radio buttons inside DLOG 257 ("Skill")
-        let tempSkillLevel = gSkillLevel;
-        const skillRadiosContainer = document.getElementById('skillRadios');
+        /* ----------------------------------------------------------------------------
+         * 24 LEVELS: "Level [<] n [>]" STEPPER, SKILL DIALOG, NEW GAME / NEXT LEVEL, INTRO NOTES
+         * ---------------------------------------------------------------------------- */
+        // Classic Macintosh (1984) scroll-bar arrow, pointing up: 15 x 12 px outline (as in Amazing3D's wrist map).
+        const SCROLL_ARROW_UP_15X12 = [
+            '.......#.......',
+            '......#.#......',
+            '.....#...#.....',
+            '....#.....#....',
+            '...#.......#...',
+            '..#.........#..',
+            '.#...........#.',
+            '#####.....#####',
+            '....#.....#....',
+            '....#.....#....',
+            '....#.....#....',
+            '....#######....'
+        ];
+
+        // The arrow turned on its side (12 wide x 15 tall); hollow, or filled while pressed / pointed at.
+        function scrollArrowSvg(pointsRight, filled) {
+            let rects = '';
+            for (let i = 0; i < SCROLL_ARROW_UP_15X12.length; i++) {
+                const row = SCROLL_ARROW_UP_15X12[i];
+                const first = row.indexOf('#'), last = row.lastIndexOf('#');
+                for (let j = 0; j < row.length; j++) {
+                    const on = filled ? (j >= first && j <= last) : row[j] === '#';
+                    if (!on) continue;
+                    const x = pointsRight ? (SCROLL_ARROW_UP_15X12.length - 1 - i) : i;
+                    rects += `<rect x="${x}" y="${j}" width="1" height="1"/>`;
+                }
+            }
+            return `<svg width="12" height="15" viewBox="0 0 12 15" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+        }
+
+        // Builds "Level [<] 7 [>]" inside `container`. get() returns the shown level (0-based), step(delta) changes it.
+        // Returns a refresh() function. At Level 1 / 24 the arrow box is left empty, the way an inactive 1984
+        // scroll bar shows no arrows.
+        function buildLevelStepper(container, get, step, bindPress) {
+            container.innerHTML = '';
+            const label = document.createElement('span');
+            label.className = 'stepper-label';
+            label.textContent = 'Level';
+            const boxes = [];
+            const num = document.createElement('span');
+            num.className = 'stepper-num';
+            let hot = -1;
+            for (let b = 0; b < 2; b++) {
+                const box = document.createElement('button');
+                box.type = 'button';
+                box.className = 'scroll-arrow-box';
+                box.setAttribute('aria-label', b === 0 ? 'Previous level' : 'Next level');
+                box.addEventListener('pointerenter', () => { hot = b; refresh(); });
+                box.addEventListener('pointerleave', () => { hot = -1; refresh(); });
+                bindPress(box, () => step(b === 0 ? -1 : 1));
+                boxes.push(box);
+            }
+            container.append(label, boxes[0], num, boxes[1]);
+            function refresh() {
+                const lvl = get();
+                num.textContent = String(lvl + 1);
+                for (let b = 0; b < 2; b++) {
+                    const enabled = (b === 0) ? lvl > 0 : lvl < LAST_LEVEL;
+                    boxes[b].disabled = !enabled;
+                    boxes[b].innerHTML = enabled ? scrollArrowSvg(b === 1, hot === b) : '';
+                }
+            }
+            refresh();
+            return refresh;
+        }
+        const LAST_LEVEL_KEY = 'amazing_web_lastLevel';
+        const INTRO_SEEN_PREFIX = 'amazing_web_introSeen_L';
+        const LEVEL_INTRO_SECONDS = 10;
+        const clampLevel = (i) => Math.max(0, Math.min(LAST_LEVEL, (i | 0)));
+        try {
+            gSkillLevel = gPendingLevel = clampLevel(parseInt(localStorage.getItem(LAST_LEVEL_KEY) || '0', 10) || 0);
+        } catch (_) { /* storage unavailable */ }
+
+        const pressBinding = (el, action) => el.addEventListener('click', (e) => { e.stopPropagation(); action(); });
+        let refreshQuickStepper = () => {};
+        let refreshDialogStepper = () => {};
+
+        // Skill dialog (DLOG 257) now picks one of the 24 levels with the same stepper
+        let tempSkillLevel = gPendingLevel;
         const skillPreviewDesc = document.getElementById('skillPreviewDesc');
 
-        function renderSkillRadios() {
-            skillRadiosContainer.innerHTML = '';
-            for (let i = 0; i < SKILL_CONFIGS.length; i++) {
-                const btn = document.createElement('div');
-                btn.className = `mac-radio ${i === tempSkillLevel ? 'checked' : ''}`;
-                btn.innerHTML = `<div class="mac-radio-circle"></div>`;
-                btn.addEventListener('click', () => {
-                    tempSkillLevel = i;
-                    renderSkillRadios();
-                });
-                skillRadiosContainer.appendChild(btn);
-            }
-            skillPreviewDesc.textContent = SKILL_CONFIGS[tempSkillLevel].label;
+        function levelTitle(lvl) {
+            return `Level ${lvl + 1}: ${SKILL_CONFIGS[lvl].label}`;
+        }
+
+        function renderLevelSteppers() {
+            refreshQuickStepper = buildLevelStepper(document.getElementById('quickLevelStepper'),
+                () => gPendingLevel, (d) => stepPendingLevel(d), pressBinding);
+            refreshDialogStepper = buildLevelStepper(document.getElementById('dlgLevelStepper'),
+                () => tempSkillLevel, (d) => {
+                    tempSkillLevel = clampLevel(tempSkillLevel + d);
+                    refreshDialogStepper();
+                    skillPreviewDesc.textContent = levelTitle(tempSkillLevel);
+                }, pressBinding);
+        }
+
+        // After a solve, New becomes "Next Level" unless another level has already been picked with the arrows.
+        function isNextLevelOffered() {
+            return gGameWon && !gPigMode && gPendingLevel === gSkillLevel && gSkillLevel < LAST_LEVEL;
+        }
+
+        function introSeen(lvl) {
+            try { return localStorage.getItem(INTRO_SEEN_PREFIX + lvl) === '1'; } catch (_) { return true; }
+        }
+
+        // A one-line "New: ..." note in the window title the first time a level adds a feature.
+        function activeIntroNote() {
+            const note = SKILL_CONFIGS[gSkillLevel].intro;
+            if (!note || gGameWon || introSeen(gSkillLevel)) return null;
+            return note;
+        }
+
+        function updateWindowTitle() {
+            if (gPigMode) return;
+            document.getElementById('windowTitle').textContent = activeIntroNote() || levelTitle(gSkillLevel);
+        }
+
+        setInterval(() => {
+            if (!activeIntroNote() || timerElapsed() < LEVEL_INTRO_SECONDS) return;
+            try { localStorage.setItem(INTRO_SEEN_PREFIX + gSkillLevel, '1'); } catch (_) { /* ignore */ }
+            updateWindowTitle();
+        }, 500);
+
+        function updateLevelControls() {
+            refreshQuickStepper();
+            const next = isNextLevelOffered();
+            const quickNew = document.getElementById('btnQuickNew');
+            quickNew.textContent = next ? 'Next Level' : 'New';
+            quickNew.classList.toggle('mac-btn-default', next);
+            const menuNewLabel = document.querySelector('#menuNew span');
+            if (menuNewLabel) menuNewLabel.textContent = next ? 'Next Level' : 'New';
+        }
+
+        function selectPendingLevel(i) {
+            gPendingLevel = clampLevel(i);
+            updateLevelControls();
+        }
+
+        function stepPendingLevel(delta) {
+            selectPendingLevel(gPendingLevel + delta);
+        }
+
+        function buildLevel(lvl) {
+            gSkillLevel = gPendingLevel = clampLevel(lvl);
+            try { localStorage.setItem(LAST_LEVEL_KEY, String(gSkillLevel)); } catch (_) { /* ignore */ }
+            MakeMaze();
+            updateLevelControls();
+        }
+
+        // "New" builds the picked level; after a solve it reads "Next Level" and builds the next one.
+        function startNewMazeWithPendingLevel() {
+            buildLevel(isNextLevelOffered() ? gSkillLevel + 1 : gPendingLevel);
         }
 
         function openSkillDialog() {
-            tempSkillLevel = gSkillLevel;
-            renderSkillRadios();
+            tempSkillLevel = gPendingLevel;
+            refreshDialogStepper();
+            skillPreviewDesc.textContent = levelTitle(tempSkillLevel);
             document.getElementById('skillModal').classList.add('open');
         }
 
@@ -2260,13 +2787,12 @@
 
         document.getElementById('dlgCancel').addEventListener('click', closeSkillDialog);
         document.getElementById('dlgOK').addEventListener('click', () => {
-            gSkillLevel = tempSkillLevel;
+            selectPendingLevel(tempSkillLevel);
             closeSkillDialog();
         });
         document.getElementById('dlgNewGame').addEventListener('click', () => {
-            gSkillLevel = tempSkillLevel;
             closeSkillDialog();
-            MakeMaze();
+            buildLevel(tempSkillLevel);
         });
 
         // "Pig Mode" Easter Egg ("Start pig" / "Stop pig-mode (no Oink)?")
@@ -2302,7 +2828,7 @@
             document.getElementById('menuPigToggle').textContent = 'Start pig';
             document.getElementById('btnQuickPig').textContent = 'Start Pig';
             document.getElementById('btnQuickPig').classList.remove('invert');
-            document.getElementById('windowTitle').textContent = 'Amazing';
+            updateWindowTitle();
             document.getElementById('pigModal').classList.remove('open');
         }
 
@@ -2312,7 +2838,7 @@
         });
 
         // Wire up Menu & Quick Bar Actions
-        document.getElementById('menuNew').addEventListener('click', () => MakeMaze());
+        document.getElementById('menuNew').addEventListener('click', () => startNewMazeWithPendingLevel());
         document.getElementById('menuSkill').addEventListener('click', () => openSkillDialog());
         document.getElementById('menuSolution').addEventListener('click', () => SolveMaze());
         document.getElementById('menuQuit').addEventListener('click', () => {
@@ -2335,7 +2861,7 @@
             else startPigMode();
         });
 
-        document.getElementById('btnQuickNew').addEventListener('click', () => MakeMaze());
+        document.getElementById('btnQuickNew').addEventListener('click', () => startNewMazeWithPendingLevel());
         document.getElementById('btnQuickSkill').addEventListener('click', () => openSkillDialog());
         document.getElementById('btnQuickSolve').addEventListener('click', () => SolveMaze());
         document.getElementById('btnZoomToggle').addEventListener('click', () => {
@@ -2480,7 +3006,17 @@
         /* ============================================================================
          * 9. TIMER, STATS MODAL, VICTORY PENGUIN & LAYERED SOLUTION OVERLAY
          * ============================================================================ */
-        const WEB_STORAGE_PREFIX = 'amazing_web_';
+        // Stats from the original 4-level game do not map onto the 24 levels, so they live under new keys
+        // ('amazing_web_lv_...') and the old ones are cleared once.
+        const OLD_WEB_STORAGE_PREFIX = 'amazing_web_';
+        const WEB_STORAGE_PREFIX = 'amazing_web_lv_';
+        (function clearOldFourLevelStats() {
+            try {
+                for (let lvl = 0; lvl < 4; lvl++) {
+                    for (const k of ['solves_L', 'best_L', 'total_L', 'timed_L']) localStorage.removeItem(OLD_WEB_STORAGE_PREFIX + k + lvl);
+                }
+            } catch (_) { /* storage unavailable */ }
+        })();
         const timerBadgeEl = document.getElementById('timerBadge');
         const timerState = { accum: 0, start: 0, running: false, paused: false };
 
@@ -2552,7 +3088,7 @@
             }
         }
         function clearAllStats() {
-            for (let lvl = 0; lvl < 4; lvl++) {
+            for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
                 localStorage.removeItem(WEB_STORAGE_PREFIX + 'solves_L' + lvl);
                 localStorage.removeItem(WEB_STORAGE_PREFIX + 'best_L' + lvl);
                 localStorage.removeItem(WEB_STORAGE_PREFIX + 'total_L' + lvl);
@@ -2751,19 +3287,24 @@
 
         const statsModalEl = document.getElementById('statsModal');
         const statsTableBodyEl = document.getElementById('statsTableBody');
+        const statsTableBodyLeftEl = document.getElementById('statsTableBodyLeft');
+        const statsTableBodyRightEl = document.getElementById('statsTableBodyRight');
         const statsFooterNormalEl = document.getElementById('statsFooterNormal');
         const statsFooterConfirmEl = document.getElementById('statsFooterConfirm');
-        const LEVEL_NAMES = ['Lv.1 Easy', 'Lv.2', 'Lv.3', 'Lv.4 Hard'];
         let pausedByStats = false;
 
         function setStatsConfirm(confirming) {
             statsFooterNormalEl.classList.toggle('hidden', confirming);
             statsFooterConfirmEl.classList.toggle('hidden', !confirming);
         }
+        // All 24 levels in two side-by-side tables; the picked level's row is shown inverted.
         function renderStatsTable() {
+            statsTableBodyLeftEl.innerHTML = '';
+            statsTableBodyRightEl.innerHTML = '';
             statsTableBodyEl.innerHTML = '';
+            const rowsPerCol = Math.ceil(LEVEL_COUNT / 2);
             let totalSolves = 0, totalTime = 0, totalTimed = 0, overallBest = 0;
-            for (let lvl = 0; lvl < 4; lvl++) {
+            for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
                 const solves = getSolves(lvl), best = getBest(lvl), avg = getAverage(lvl);
                 const timed = getTimedSolves(lvl), tSum = getTotalTime(lvl);
                 totalSolves += solves;
@@ -2771,14 +3312,14 @@
                 else if (solves === 1 && best > 0) { totalTimed += 1; totalTime += best; }
                 if (best > 0 && (overallBest <= 0 || best < overallBest)) overallBest = best;
                 const tr = document.createElement('tr');
-                tr.className = 'border-b border-black' + (lvl === gSkillLevel ? ' font-bold' : '');
-                tr.innerHTML = `<td class="py-1">${lvl === gSkillLevel ? '▸ ' : ''}${LEVEL_NAMES[lvl]}</td><td class="text-right py-1">${solves}</td><td class="text-right py-1">${fmtStatTime(best)}</td><td class="text-right py-1">${fmtStatTime(avg)}</td>`;
-                statsTableBodyEl.appendChild(tr);
+                if (lvl === gPendingLevel) tr.className = 'bg-black text-white';
+                tr.innerHTML = `<td class="text-right py-0.5 pr-1">${lvl + 1}</td><td class="text-right py-0.5">${solves}</td><td class="text-right py-0.5">${fmtStatTime(best)}</td><td class="text-right py-0.5 pr-1">${fmtStatTime(avg)}</td>`;
+                (lvl < rowsPerCol ? statsTableBodyLeftEl : statsTableBodyRightEl).appendChild(tr);
             }
             const overallAvg = totalTimed > 0 ? (totalTime / totalTimed) : 0;
             const totalTr = document.createElement('tr');
             totalTr.className = 'border-t-2 border-black font-bold';
-            totalTr.innerHTML = `<td class="pt-1.5">Total</td><td class="text-right pt-1.5">${totalSolves}</td><td class="text-right pt-1.5">${fmtStatTime(overallBest)}</td><td class="text-right pt-1.5">${fmtStatTime(overallAvg)}</td>`;
+            totalTr.innerHTML = `<td class="pt-1.5">Total</td><td class="text-right pt-1.5">Solves ${totalSolves}</td><td class="text-right pt-1.5">Best ${fmtStatTime(overallBest)}</td><td class="text-right pt-1.5">Avg ${fmtStatTime(overallAvg)}</td>`;
             statsTableBodyEl.appendChild(totalTr);
         }
         function openStatsModal() {
@@ -2807,7 +3348,9 @@
         // Initialize on window load
         window.onload = function () {
             renderLegendSamples();
+            renderLevelSteppers();
             MakeMaze();
+            updateLevelControls();
         };
     </script>
 </body>

@@ -152,43 +152,92 @@
         const LAYER_NARROW_BASE   = 3;
         const LAYER_NARROW_BRIDGE = 4;
 
-        // The 4 Authentic Skill Levels sized for 2x larger touch paths on Android
-        const SKILL_CONFIGS = [
-            {
-                rows: 9, cols: 16,
-                allowWideBridges: false,
-                allowNarrowPlane: false,
-                allowNarrowBridges: false,
-                numWalks: 24, rampChance: 0, bridgeChance: 0,
-                label: "Level 1 (Easy): Wide paths only, no overpasses"
-            },
-            {
-                rows: 9, cols: 16,
-                allowWideBridges: true,
-                allowNarrowPlane: false,
-                allowNarrowBridges: false,
-                numWalks: 55, rampChance: 0, bridgeChance: 0.65,
-                label: "Level 2: Wide paths with 90° wide overpasses"
-            },
-            {
-                rows: 9, cols: 16,
-                allowWideBridges: true,
-                allowNarrowPlane: true,
-                allowNarrowBridges: true,
-                numWalks: 120, rampChance: 0.16, bridgeChance: 0.70,
-                label: "Level 3: Separate Narrow Upper Maze on top of Wide Maze + overpasses & ramps"
-            },
-            {
-                rows: 9, cols: 16,
-                allowWideBridges: true,
-                allowNarrowPlane: true,
-                allowNarrowBridges: true,
-                numWalks: 190, rampChance: 0.24, bridgeChance: 0.92,
-                label: "Level 4 (Hard): Maximum wide & narrow overpasses (up to 4 paths/cell) & ramp transitions"
-            }
-        ];
+        // 24 levels (ported from Amazing3D): Level 1 is a tiny flat maze, Level 24 matches the original
+        // 4-level game's Hard setting. Each new feature arrives on a small maze and grows only a little within
+        // its stage; the big mazes are saved for the final levels. Hidden tuning per level:
+        //   walksPer100   carving walks per 100 cells (fill / branchiness)
+        //   burstSteps    corridor run length before a new branch starts
+        //   turnBonus     twistiness: preference for turning
+        //   minMult       min solution moves = (rows + cols) * minMult
+        //   loops         extra openings that make more than one route (early levels)
+        //   bridgeChance / narrowBridgeChance / maxBridgeSpan   lower / upper overpass preference and longest run (1..3)
+        //   rampChance / rampPressure / rampFallback            ramp preference, forced ramp after 5 steps on one plane,
+        //                                                       chance an unwanted ramp is still offered (1 = original game)
+        //   crossTunnels / crossRamps / crossUpperTunnels       the solution must pass at least this many overpass cells,
+        //                                                       ramps and upper-plane overpass cells
+        //   upperShare / upperHeavyChance                        most of the grid that may carry upper paths (1 = no limit);
+        //                                                       chance the maze is instead built mostly on the upper plane
+        //   straightRamps  ramps only continue straight ahead (first ramp levels)
+        //   crossroads     open one 3-way junction into a 4-way crossroads (Amazing3D's covered crossroads)
+        function L(rows, cols, walksPer100, burstSteps, turnBonus, minMult, loops, o = {}) {
+            const bridge = o.bridge || 0, upper = o.upper || 0, ramp = o.ramp || 0, pressure = o.pressure || 0;
+            return {
+                rows, cols, walksPer100, burstSteps, turnBonus, minMult, loops,
+                allowWideBridges: bridge > 0,
+                allowNarrowPlane: ramp > 0 || pressure > 0,
+                allowNarrowBridges: upper > 0,
+                bridgeChance: bridge, narrowBridgeChance: upper, maxBridgeSpan: o.span || 0,
+                rampChance: ramp, rampPressure: pressure, rampFallback: (o.fallback === undefined) ? 1 : o.fallback,
+                crossTunnels: o.crossT || 0, crossRamps: o.crossR || 0, crossUpperTunnels: o.crossU || 0,
+                upperShare: (o.share === undefined) ? 1 : o.share, upperHeavyChance: o.heavy || 0,
+                straightRamps: !!o.straight, crossroads: !!o.crossroads,
+                label: o.label || '', intro: o.intro || null
+            };
+        }
 
-        let gSkillLevel = 0; // Default to Level 1 (Easy)
+        const SKILL_CONFIGS = [
+            // Flat lower plane
+            //  rows cols walks burst turn  minMult loops
+            L( 5,  9, 40, 999, 0.05, 0.60, 1, { label: 'First steps', intro: 'Find your way from the dot to the square.' }),
+            L( 7,  7, 40, 999, 0.05, 0.60, 2, { label: 'Square' }),
+
+            // (Amazing3D adds ordinary covered tunnels here; in 2D they are plain paths, plus one crossroads)
+            L( 7, 11, 40, 999, 0.05, 0.60, 2, { crossroads: true, label: 'Crossroads' }),
+            L( 9,  9, 40, 999, 0.05, 0.60, 2, { crossroads: true, label: 'Square' }),
+            L( 9, 13, 40, 999, 0.08, 0.65, 2, { crossroads: true, label: 'Bigger' }),
+
+            // Overpasses (Amazing3D's non-Euclidean crossings)
+            L( 7, 11, 35, 22, 0.10, 0.75, 2, { bridge: 0.25, span: 1, crossT: 1, crossroads: true, label: 'Overpasses',
+                intro: 'New: paths that cross over each other.' }),
+            L( 9,  9, 35, 22, 0.10, 0.75, 2, { bridge: 0.40, span: 1, crossT: 1, crossroads: true, label: 'Square' }),
+            L( 9, 13, 35, 22, 0.10, 0.75, 1, { bridge: 0.50, span: 2, crossT: 1, crossroads: true, label: 'Longer overpasses' }),
+            L(11, 11, 35, 22, 0.10, 0.75, 1, { bridge: 0.60, span: 3, crossT: 1, crossroads: true, label: 'Square' }),
+            L(11, 14, 35, 22, 0.10, 0.75, 1, { bridge: 0.65, span: 3, crossT: 1, crossroads: true, label: 'More overpasses' }),
+
+            // Narrow upper paths and ramps
+            L( 9,  9, 40, 18, 0.15, 0.85, 1, { bridge: 0.30, span: 3, ramp: 0.015, pressure: 0.05, fallback: 0.15, crossR: 1, share: 0.15, heavy: 0.35, straight: true, crossroads: true,
+                label: 'Upper paths', intro: 'New: narrow upper paths. Ramps lead up to them.' }),
+            L( 9, 13, 40, 18, 0.15, 0.85, 1, { bridge: 0.45, span: 3, ramp: 0.025, pressure: 0.10, fallback: 0.25, crossR: 1, share: 0.25, heavy: 0.35, straight: true, crossroads: true, label: 'More ramps' }),
+            L(11, 11, 40, 18, 0.15, 0.85, 0, { bridge: 0.55, span: 3, ramp: 0.04, pressure: 0.15, fallback: 0.40, crossR: 1, share: 0.35, heavy: 0.30, straight: true, crossroads: true, label: 'Square' }),
+            L(11, 14, 40, 18, 0.15, 0.85, 0, { bridge: 0.60, span: 3, ramp: 0.06, pressure: 0.22, fallback: 0.55, crossR: 1, share: 0.45, heavy: 0.30, straight: true, crossroads: true, label: 'Busier' }),
+
+            // Overpasses on the upper paths
+            L( 9, 13, 53, 14, 0.18, 0.85, 0, { bridge: 0.55, span: 3, upper: 0.50, ramp: 0.08, pressure: 0.30, fallback: 0.70, crossU: 1, share: 0.40, crossroads: true,
+                label: 'Upper overpasses', intro: 'New: upper paths cross over each other too.' }),
+            L(11, 11, 53, 14, 0.18, 0.85, 0, { bridge: 0.60, span: 3, upper: 0.60, ramp: 0.10, pressure: 0.35, fallback: 0.85, crossU: 1, share: 0.55, crossroads: true, label: 'Square' }),
+            L(11, 14, 53, 14, 0.18, 0.85, 0, { bridge: 0.65, span: 3, upper: 0.65, ramp: 0.12, pressure: 0.40, crossU: 1, share: 0.70, crossroads: true, label: 'Busier' }),
+
+            // Everything, growing to full size
+            L(13, 13, 65, 14, 0.20, 0.95, 0, { bridge: 0.70, span: 3, upper: 0.70, ramp: 0.16, pressure: 0.45, crossT: 1, crossR: 1, share: 0.85, crossroads: true, label: 'Mixed' }),
+            L(13, 21, 65, 14, 0.20, 0.95, 0, { bridge: 0.72, span: 3, upper: 0.72, ramp: 0.16, pressure: 0.45, crossT: 1, crossR: 1, crossroads: true, label: 'Wider' }),
+            L(15, 25, 65, 14, 0.20, 0.95, 0, { bridge: 0.78, span: 3, upper: 0.78, ramp: 0.18, pressure: 0.45, crossT: 1, crossR: 1, crossroads: true, label: 'Bigger' }),
+            L(17, 17, 81, 14, 0.22, 0.98, 0, { bridge: 0.82, span: 3, upper: 0.82, ramp: 0.20, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Denser' }),
+            L(19, 31, 81, 14, 0.22, 1.02, 0, { bridge: 0.86, span: 3, upper: 0.86, ramp: 0.21, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Full size' }),
+            L(24, 24, 81, 14, 0.22, 1.02, 0, { bridge: 0.90, span: 3, upper: 0.90, ramp: 0.22, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Big square' }),
+            L(20, 32, 81.25, 14, 0.18, 1.05, 0, { bridge: 0.92, span: 3, upper: 0.92, ramp: 0.24, pressure: 0.45, crossT: 2, crossR: 2, crossroads: true, label: 'Hard' })
+        ];
+        const LEVEL_COUNT = SKILL_CONFIGS.length;
+        const LAST_LEVEL = LEVEL_COUNT - 1;
+
+        const SURPRISE_PAIR_CHANCE = 0.45;      // chance per maze of first trying a back-to-back / End-just-ahead pair
+        const SURPRISE_MIN_SHARE = 0.70;        // ...whose route is at least this share of the maze's longest
+        const UPPER_HEAVY_GROUND_SHARE = 0.30;  // lower-plane cells kept in a "mostly upper" maze
+        let gBuildUpperHeavy = false;
+
+        let gSkillLevel = 0; // Level of the maze being played (0 = Level 1)
+        // Largest grid that keeps paths big enough to touch on this screen (set by the app layer; null = no cap)
+        let gScreenMaxRows = null;
+        let gScreenMaxCols = null;
         let gMaxRow = 19;
         let gMaxCol = 31;
         let gZoom = 1.5;     // Crisp pixel display multiplier for modern monitors
@@ -874,8 +923,9 @@
          */
         function MakeMaze(retryDepth = 0) {
             const cfg = SKILL_CONFIGS[gSkillLevel];
-            gMaxRow = cfg.rows;
-            gMaxCol = cfg.cols;
+            // Big levels are capped to what fits the phone screen at a touchable path size
+            gMaxRow = gScreenMaxRows ? Math.min(cfg.rows, gScreenMaxRows) : cfg.rows;
+            gMaxCol = gScreenMaxCols ? Math.min(cfg.cols, gScreenMaxCols) : cfg.cols;
 
             const w = MARGIN_X * 2 + gMaxCol * TILE_STRIDE;
             const h = MARGIN_Y * 2 + gMaxRow * TILE_STRIDE;
@@ -907,8 +957,16 @@
                 return GetSquare(r, c, baseLayer) === 0 && GetSquare(r, c, bridgeLayer) === 0;
             };
 
+            // A plain lower-plane cell: carved, not a ramp, nothing over it.
+            const isPlainGround = (r, c) =>
+                r >= 1 && r <= gMaxRow && c >= 1 && c <= gMaxCol && !IsRamp(r, c) &&
+                (GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) !== 0 &&
+                (GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) === 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) === 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) === 0;
+
             // Helper: Find a 90° overpass bridge move on the SAME plane (`baseLayer` = 1 or 3)
-            // Crossing 1, 2, or 3 parallel perpendicular corridors on `baseLayer` using `bridgeLayer` (2 or 4)
+            // Crossing up to `cfg.maxBridgeSpan` (1..3) parallel perpendicular corridors using `bridgeLayer` (2 or 4)
             function findSamePlaneBridgeMove(r, c, baseLayer, dir) {
                 if (baseLayer === LAYER_WIDE_BASE && !cfg.allowWideBridges) return null;
                 if (baseLayer === LAYER_NARROW_BASE && !cfg.allowNarrowBridges) return null;
@@ -916,8 +974,9 @@
                 const bridgeLayer = bridgeLayerOfPlane(baseLayer);
                 const mids = [];
                 let cur = { r, c };
+                const maxSpan = Math.max(1, Math.min(3, cfg.maxBridgeSpan || 3));
 
-                for (let span = 1; span <= 3; span++) {
+                for (let span = 1; span <= maxSpan; span++) {
                     const mid = stepCoord(cur.r, cur.c, dir);
                     if (!IsBridge(mid.r, mid.c, baseLayer, dir)) {
                         break;
@@ -938,11 +997,46 @@
                 return null;
             }
 
+            // Early upper-path levels keep the upper plane to a small share of the maze ...or, sometimes, the
+            // other way round: a "mostly upper" maze climbs early and keeps only a little lower-plane ground.
+            // Decided once per maze, so a rebuild (retry) keeps the same kind of maze; after 12 rebuilds it gives
+            // up on being mostly upper so Start and End can always be placed on the lower plane.
+            if (retryDepth === 0) gBuildUpperHeavy = cfg.upperHeavyChance > 0 && Math.random() < cfg.upperHeavyChance;
+            if (retryDepth >= 12) gBuildUpperHeavy = false;
+            const upperHeavy = gBuildUpperHeavy;
+            const rampChance = upperHeavy ? Math.max(cfg.rampChance, 0.35) : cfg.rampChance;
+            const rampPressure = upperHeavy ? Math.max(cfg.rampPressure, 0.60) : cfg.rampPressure;
+            const rampFallback = upperHeavy ? 1 : cfg.rampFallback;
+            const groundCellLimit = Math.max(8, Math.round(UPPER_HEAVY_GROUND_SHARE * gMaxRow * gMaxCol));
+            const upperCellLimit = Math.max(4, Math.round(cfg.upperShare * gMaxRow * gMaxCol));
+
+            function groundPlaneFull() {
+                if (!upperHeavy) return false;
+                let n = 0;
+                for (let r = 1; r <= gMaxRow; r++)
+                    for (let c = 1; c <= gMaxCol; c++)
+                        if ((GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) !== 0) n++;
+                return n >= groundCellLimit;
+            }
+
+            function upperPlaneFull() {
+                if (upperHeavy || cfg.upperShare >= 1) return false;
+                let n = 0;
+                for (let r = 1; r <= gMaxRow; r++)
+                    for (let c = 1; c <= gMaxCol; c++)
+                        if ((GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) !== 0 || (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) !== 0) n++;
+                return n >= upperCellLimit;
+            }
+
             // Compute all valid `NEIGHBOR` moves from `(r, c, l)` where `l` is `LAYER_WIDE_BASE` (1) or `LAYER_NARROW_BASE` (3)
             function getAvailableMoves(r, c, l, lastDir, stepsOnCurrentPlane) {
                 const otherPlaneBase = (l === LAYER_WIDE_BASE) ? LAYER_NARROW_BASE : LAYER_WIDE_BASE;
                 const moves = [];
                 const curIsRamp = IsRamp(r, c);
+                // Once a plane has its share, stop climbing onto it and stop growing it (except to land off a ramp).
+                const upperFull = upperPlaneFull();
+                const groundFull = groundPlaneFull();
+                const blockGrowth = ((upperFull && l === LAYER_NARROW_BASE) || (groundFull && l === LAYER_WIDE_BASE)) && !curIsRamp;
                 const rampEntryMask = curIsRamp ? (GetSquare(r, c, otherPlaneBase) & 0x0F) : 0;
 
                 const dirs = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
@@ -955,8 +1049,8 @@
 
                     // 1. Same-plane flat move (`LAYER_WIDE_BASE` or `LAYER_NARROW_BASE`)
                     //    Narrow paths (`LAYER_NARROW_BASE`) can go right on top of Wide paths below!
-                    if (isPlaneBaseFree(nr, nc, l)) {
-                        const turnBonus = (dir !== lastDir) ? 0.18 : 0;
+                    if (isPlaneBaseFree(nr, nc, l) && !blockGrowth) {
+                        const turnBonus = (dir !== lastDir) ? cfg.turnBonus : 0;
                         // Slight bonus when Narrow path weaves over existing Wide paths below!
                         const weaveBonus = (l === LAYER_NARROW_BASE && GetSquare(nr, nc, LAYER_WIDE_BASE) !== 0) ? 0.25 : 0;
                         moves.push({
@@ -970,9 +1064,10 @@
 
                     // 2. Same-plane 90° Overpass Bridge (`LAYER_WIDE_BRIDGE` or `LAYER_NARROW_BRIDGE`)
                     //    Wide paths cross Wide paths at 90°; Narrow paths cross Narrow paths at 90°!
-                    const br = findSamePlaneBridgeMove(r, c, l, dir);
+                    const br = blockGrowth ? null : findSamePlaneBridgeMove(r, c, l, dir);
                     if (br) {
-                        const bridgeBoost = (Math.random() < cfg.bridgeChance) ? 1.35 : 0.40;
+                        const chance = (l === LAYER_WIDE_BASE) ? cfg.bridgeChance : cfg.narrowBridgeChance;
+                        const bridgeBoost = (Math.random() < chance) ? 1.35 : 0.40;
                         moves.push({
                             type: 'bridge',
                             dir,
@@ -988,14 +1083,15 @@
                     // 3. Diagonal Ramp transition between Wide Plane (1) and Narrow Plane (3)
                     //    Requires `(nr, nc)` to be completely empty on both planes so the 45° funnel is unobstructed
                     if (cfg.allowNarrowPlane && !curIsRamp &&
+                        !(upperFull && l === LAYER_WIDE_BASE) && !(groundFull && l === LAYER_NARROW_BASE) &&
                         nr > 1 && nr < gMaxRow && nc > 1 && nc < gMaxCol &&
                         isCellCompletelyEmpty(nr, nc)) {
 
-                        // Ensure the ramp has a valid exit on `otherPlaneBase`
+                        // Ensure the ramp has a valid exit on `otherPlaneBase` (straight ahead only on the first ramp levels)
                         let canExitRamp = false;
                         for (let ed = 0; ed < 4; ed++) {
                             if (ed === DirOpp(dir)) continue;
-                            if (gSkillLevel === 2 && ed !== dir) continue;
+                            if (cfg.straightRamps && ed !== dir) continue;
                             const after = stepCoord(nr, nc, ed);
                             if (isPlaneBaseFree(after.r, after.c, otherPlaneBase) ||
                                 findSamePlaneBridgeMove(nr, nc, otherPlaneBase, ed) !== null) {
@@ -1005,16 +1101,20 @@
                         }
 
                         if (canExitRamp) {
-                            const shouldRamp = (Math.random() < cfg.rampChance) ||
-                                               (stepsOnCurrentPlane >= 5 && Math.random() < 0.45);
+                            const shouldRamp = (groundFull && l === LAYER_WIDE_BASE) ||
+                                               (Math.random() < rampChance) ||
+                                               (stepsOnCurrentPlane >= 5 && Math.random() < rampPressure);
                             const rampBoost = shouldRamp ? 0.90 : -0.30;
-                            moves.push({
-                                type: 'ramp_step',
-                                dir,
-                                nr, nc,
-                                nl: otherPlaneBase,
-                                priority: Math.random() + rampBoost
-                            });
+                            // Unwanted ramps are only sometimes offered as a low-priority move (always, in the original game)
+                            if (shouldRamp || Math.random() < rampFallback) {
+                                moves.push({
+                                    type: 'ramp_step',
+                                    dir,
+                                    nr, nc,
+                                    nl: otherPlaneBase,
+                                    priority: Math.random() + rampBoost
+                                });
+                            }
                         }
                     }
                 }
@@ -1026,28 +1126,32 @@
             const allCarvedNodes = [];
 
             // INITMAZE: Seed the initial cell on the Wide Lower Plane near a boundary edge
+            // (kept at least one cell in from the corners, even on the smallest mazes)
             const edgeChoice = Math.floor(Math.random() * 4);
+            const pickAlong = (n) => (n >= 5) ? Math.floor(Math.random() * (n - 4)) + 3 : Math.max(1, Math.ceil(n / 2));
             let seedR = 1, seedC = 1;
             if (edgeChoice === 0) {
                 seedR = 1;
-                seedC = Math.floor(Math.random() * (gMaxCol - 4)) + 3;
+                seedC = pickAlong(gMaxCol);
             } else if (edgeChoice === 1) {
                 seedR = gMaxRow;
-                seedC = Math.floor(Math.random() * (gMaxCol - 4)) + 3;
+                seedC = pickAlong(gMaxCol);
             } else if (edgeChoice === 2) {
-                seedR = Math.floor(Math.random() * (gMaxRow - 4)) + 3;
+                seedR = pickAlong(gMaxRow);
                 seedC = gMaxCol;
             } else {
-                seedR = Math.floor(Math.random() * (gMaxRow - 4)) + 3;
+                seedR = pickAlong(gMaxRow);
                 seedC = 1;
             }
 
             activeNodes.push({ r: seedR, c: seedC, l: LAYER_WIDE_BASE });
             allCarvedNodes.push({ r: seedR, c: seedC, l: LAYER_WIDE_BASE });
 
-            const maxStepsPerBurst = (gSkillLevel === 0) ? 999 : (gSkillLevel === 1 ? 22 : 14);
+            const maxStepsPerBurst = Math.max(1, cfg.burstSteps);
+            // Carving walks scale with the maze area so small mazes fill up as fully as big ones
+            const numWalks = Math.max(6, Math.round(cfg.walksPer100 * gMaxRow * gMaxCol / 100));
 
-            for (let walkIdx = 0; walkIdx < cfg.numWalks && activeNodes.length > 0; walkIdx++) {
+            for (let walkIdx = 0; walkIdx < numWalks && activeNodes.length > 0; walkIdx++) {
                 const pickIdx = Math.floor(Math.random() * activeNodes.length);
                 const origin = activeNodes[pickIdx];
 
@@ -1074,8 +1178,10 @@
                             PutSquare(r, c, LAYER_WIDE_BASE, GetSquare(r, c, LAYER_WIDE_BASE) & ~0x80);
                             PutSquare(r, c, LAYER_NARROW_BASE, GetSquare(r, c, LAYER_NARROW_BASE) & ~0x80);
                         }
-                        const deadIdx = activeNodes.findIndex(n => n.r === r && n.c === c && n.l === l);
-                        if (deadIdx !== -1) activeNodes.splice(deadIdx, 1);
+                        for (let i = activeNodes.length - 1; i >= 0; i--) {
+                            const n = activeNodes[i];
+                            if (n.r === r && n.c === c && n.l === l) activeNodes.splice(i, 1);
+                        }
                         break;
                     }
 
@@ -1119,16 +1225,131 @@
                 }
             }
 
+            const nodeKey = (n) => `${n.r},${n.c},${n.layer}`;
+
+            function computeMoveDistancesFrom(origin) {
+                const distMap = new Map();
+                distMap.set(nodeKey(origin), 0);
+                const q = [{ r: origin.r, c: origin.c, layer: origin.layer, d: 0 }];
+                let head = 0;
+                while (head < q.length) {
+                    const cur = q[head++];
+                    for (let dir = 0; dir < 4; dir++) {
+                        const step = canMove(cur.r, cur.c, cur.layer, dir);
+                        if (!step) continue;
+                        const k = nodeKey(step);
+                        if (!distMap.has(k)) {
+                            distMap.set(k, cur.d + 1);
+                            q.push({ r: step.r, c: step.c, layer: step.layer, d: cur.d + 1 });
+                        }
+                    }
+                }
+                return distMap;
+            }
+
+            // Shortest route (list of {r, c, layer}, both ends included) or [] when unreachable
+            function findShortestPath(a, b) {
+                const prev = new Map();
+                const startK = nodeKey(a), goalK = nodeKey(b);
+                prev.set(startK, null);
+                const q = [{ r: a.r, c: a.c, layer: a.layer }];
+                let head = 0;
+                while (head < q.length) {
+                    const cur = q[head++];
+                    const ck = nodeKey(cur);
+                    if (ck === goalK) {
+                        const path = [];
+                        let k = ck, node = cur;
+                        while (node) {
+                            path.push(node);
+                            k = prev.get(k);
+                            node = k ? (() => { const [pr, pc, pl] = k.split(',').map(Number); return { r: pr, c: pc, layer: pl }; })() : null;
+                        }
+                        return path.reverse();
+                    }
+                    for (let dir = 0; dir < 4; dir++) {
+                        const step = canMove(cur.r, cur.c, cur.layer, dir);
+                        if (!step) continue;
+                        const sk = nodeKey(step);
+                        if (prev.has(sk)) continue;
+                        prev.set(sk, ck);
+                        q.push({ r: step.r, c: step.c, layer: step.layer });
+                    }
+                }
+                return [];
+            }
+
+            // Loops: open a few walls between plain lower-plane cells that are far apart along the maze,
+            // so early levels have more than one route and a wrong turn is not a long backtrack.
+            if (cfg.loops > 0) {
+                const wallCandidates = [];
+                for (let r = 1; r <= gMaxRow; r++) {
+                    for (let c = 1; c <= gMaxCol; c++) {
+                        if (!isPlainGround(r, c)) continue;
+                        for (const d of [DIR_RIGHT, DIR_DOWN]) {
+                            const n = stepCoord(r, c, d);
+                            if (isPlainGround(n.r, n.c) && !MemberOf(d, r, c, LAYER_WIDE_BASE)) wallCandidates.push({ r, c, d });
+                        }
+                    }
+                }
+                const minLoopLen = Math.max(6, Math.floor((gMaxRow + gMaxCol) / 3));
+                let opened = 0, attempts = 0;
+                while (opened < cfg.loops && wallCandidates.length > 0 && attempts < 60) {
+                    attempts++;
+                    const w = wallCandidates.splice(Math.floor(Math.random() * wallCandidates.length), 1)[0];
+                    const n = stepCoord(w.r, w.c, w.d);
+                    const around = findShortestPath({ r: w.r, c: w.c, layer: LAYER_WIDE_BASE }, { r: n.r, c: n.c, layer: LAYER_WIDE_BASE }).length - 1;
+                    if (around < minLoopLen) continue;
+                    MarkSquare(w.r, w.c, LAYER_WIDE_BASE, w.d);
+                    MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(w.d));
+                    opened++;
+                }
+            }
+
+            // Does the route from a to b pass over the overpasses / up the ramps this level is meant to teach?
+            function meetsCrossingRequirement(a, b) {
+                if (cfg.crossTunnels <= 0 && cfg.crossRamps <= 0 && cfg.crossUpperTunnels <= 0) return true;
+                const tunnelCells = new Set(), upperTunnelCells = new Set(), rampCells = new Set();
+                for (const n of findShortestPath(a, b)) {
+                    const key = n.r * 1000 + n.c;
+                    if (IsRamp(n.r, n.c)) { rampCells.add(key); continue; }
+                    const baseL = baseLayerOfPlane(n.layer);
+                    const bridgeL = bridgeLayerOfPlane(n.layer);
+                    const isCrossing = (GetSquare(n.r, n.c, baseL) & 0x0F) !== 0 && (GetSquare(n.r, n.c, bridgeL) & 0x0F) !== 0;
+                    if (!isCrossing) continue;
+                    tunnelCells.add(key);
+                    if (baseL === LAYER_NARROW_BASE) upperTunnelCells.add(key);
+                }
+                return tunnelCells.size >= cfg.crossTunnels &&
+                       rampCells.size >= cfg.crossRamps &&
+                       upperTunnelCells.size >= cfg.crossUpperTunnels;
+            }
+
+            // Leaving Start through its only opening, is End within 3 cells straight ahead (at most one cell to the side)?
+            function endAheadOfStart(start, end) {
+                const m = GetSquare(start.r, start.c, LAYER_WIDE_BASE) & 0x0F;
+                const d = (m === 1) ? 0 : (m === 2) ? 1 : (m === 4) ? 2 : (m === 8) ? 3 : -1;
+                if (d < 0) return false;
+                const f = stepCoord(0, 0, d);
+                const dr = end.r - start.r, dc = end.c - start.c;
+                const ahead = dr * f.r + dc * f.c;
+                const side = Math.abs(dr * f.c - dc * f.r);
+                return ahead >= 1 && ahead <= 3 && side <= 1;
+            }
+
+            // "Surprise" pairs: Start and End back to back across one wall, or End just ahead of Start.
+            function isSurprisePair(a, b) {
+                const backToBack = Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
+                return backToBack || endAheadOfStart(a, b) || endAheadOfStart(b, a);
+            }
+
             // MARKENDS: Select two well-separated dead-ends on LAYER_WIDE_BASE (where no bridge or narrow path is on top)
-            // so the Start Circle (●) and End Square (■) are always true dead ends and never under an overpass!
+            // so the Start Circle (●) and End Square (■) are always true dead ends on the lower plane, never under an overpass!
             function collectCleanWideDeadEnds() {
                 const list = [];
                 for (let r = 1; r <= gMaxRow; r++) {
                     for (let c = 1; c <= gMaxCol; c++) {
-                        if (IsRamp(r, c)) continue;
-                        if ((GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) !== 0) continue;
-                        if ((GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) !== 0) continue;
-                        if ((GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) !== 0) continue;
+                        if (!isPlainGround(r, c)) continue;
                         const mask = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
                         if (mask === 1 || mask === 2 || mask === 4 || mask === 8) {
                             const isBorder = (r === 1 || r === gMaxRow || c === 1 || c === gMaxCol);
@@ -1142,6 +1363,7 @@
             let wideDeadEnds = collectCleanWideDeadEnds();
 
             // If dense bridges/ramps left fewer than 2 unobstructed dead ends, carve clean 1-cell dead-end spurs
+            // into empty cells instead of falling back to non-dead-end Start/End squares.
             if (wideDeadEnds.length < 2) {
                 const candidates = [];
                 for (let r = 1; r <= gMaxRow; r++) {
@@ -1166,42 +1388,20 @@
                 }
             }
 
-            function computeMoveDistancesFrom(origin) {
-                const distMap = new Map();
-                const startKey = `${origin.r},${origin.c},${origin.layer}`;
-                distMap.set(startKey, 0);
-                const q = [{ r: origin.r, c: origin.c, layer: origin.layer, d: 0 }];
-                let head = 0;
-                while (head < q.length) {
-                    const cur = q[head++];
-                    for (let dir = 0; dir < 4; dir++) {
-                        const step = canMove(cur.r, cur.c, cur.layer, dir);
-                        if (!step) continue;
-                        const k = `${step.r},${step.c},${step.layer}`;
-                        if (!distMap.has(k)) {
-                            distMap.set(k, cur.d + 1);
-                            q.push({ r: step.r, c: step.c, layer: step.layer, d: cur.d + 1 });
-                        }
-                    }
-                }
-                return distMap;
-            }
-
-            const minMult = (gSkillLevel === 3) ? 1.05 : 0.85;
-            const minSolutionMoves = Math.max(12, Math.floor((gMaxRow + gMaxCol) * minMult));
+            const minSolutionMoves = Math.max(8, Math.floor((gMaxRow + gMaxCol) * cfg.minMult));
 
             if (wideDeadEnds.length >= 2) {
-                // Evaluate pairs of clean dead ends by actual shortest-path maze moves
                 const longPairs = [];
                 let bestPair = null;
                 let bestMoves = -1;
 
+                // Evaluate pairs of clean dead ends by actual shortest-path maze moves
                 for (let i = 0; i < wideDeadEnds.length; i++) {
                     const a = wideDeadEnds[i];
                     const distMap = computeMoveDistancesFrom(a);
                     for (let j = i + 1; j < wideDeadEnds.length; j++) {
                         const b = wideDeadEnds[j];
-                        const moves = distMap.get(`${b.r},${b.c},${b.layer}`);
+                        const moves = distMap.get(nodeKey(b));
                         if (moves === undefined) continue;
                         const score = moves + (a.isBorder ? 4 : 0) + (b.isBorder ? 4 : 0);
                         if (moves > bestMoves || (moves === bestMoves && bestPair && score > bestPair.score)) {
@@ -1221,14 +1421,61 @@
 
                 let chosen = bestPair;
                 if (longPairs.length > 0) {
-                    // Pick randomly among the longest ~35% of valid pairs for variety without short solutions
                     longPairs.sort((p, q) => q.score - p.score);
                     const topCount = Math.max(1, Math.ceil(longPairs.length * 0.35));
-                    chosen = longPairs[Math.floor(Math.random() * topCount)];
+
+                    // Start and End close together are only fun when the way between them is long: never use one
+                    // whose route is short compared with the longest route in this maze.
+                    const longSurpriseMoves = Math.max(minSolutionMoves, Math.ceil(bestMoves * SURPRISE_MIN_SHARE));
+                    for (let i = longPairs.length - 1; i >= 0; i--) {
+                        if (longPairs[i].moves < longSurpriseMoves && isSurprisePair(longPairs[i].a, longPairs[i].b)) longPairs.splice(i, 1);
+                    }
+                    if (longPairs.length === 0) longPairs.push(bestPair);
+                    const top = Math.min(topCount, longPairs.length);
+
+                    // Prefer a top pair whose route uses this level's features; then any long pair; else rebuild.
+                    const shuffle = (arr) => {
+                        for (let i = arr.length - 1; i > 0; i--) {
+                            const j = Math.floor(Math.random() * (i + 1));
+                            [arr[i], arr[j]] = [arr[j], arr[i]];
+                        }
+                        return arr;
+                    };
+                    let order = [];
+                    for (let i = 0; i < top; i++) order.push(i);
+                    shuffle(order);
+                    for (let i = top; i < longPairs.length; i++) order.push(i);
+
+                    // Sometimes try a "surprise" pair first: back to back, or End just ahead of Start,
+                    // with the long way round between them.
+                    if (Math.random() < SURPRISE_PAIR_CHANCE) {
+                        const special = [];
+                        for (let i = 0; i < longPairs.length; i++) {
+                            if (longPairs[i].moves >= longSurpriseMoves && isSurprisePair(longPairs[i].a, longPairs[i].b)) special.push(i);
+                        }
+                        shuffle(special);
+                        const specialSet = new Set(special);
+                        order = special.concat(order.filter(i => !specialSet.has(i)));
+                    }
+
+                    let found = -1, checks = 0;
+                    for (const i of order) {
+                        if (checks++ >= 150) break;
+                        if (meetsCrossingRequirement(longPairs[i].a, longPairs[i].b)) { found = i; break; }
+                    }
+                    if (found < 0 && retryDepth < 20) {
+                        MakeMaze(retryDepth + 1);
+                        return;
+                    }
+                    chosen = longPairs[found >= 0 ? found : Math.floor(Math.random() * top)];
                 }
 
                 if (chosen) {
-                    const flip = Math.random() < 0.5;
+                    let flip = Math.random() < 0.5;
+                    // If End lies just ahead of one of the two ends, start there.
+                    const aSeesB = endAheadOfStart(chosen.a, chosen.b);
+                    const bSeesA = endAheadOfStart(chosen.b, chosen.a);
+                    if (aSeesB !== bSeesA) flip = bSeesA;
                     const sNode = flip ? chosen.b : chosen.a;
                     const eNode = flip ? chosen.a : chosen.b;
                     gStartPos = { r: sNode.r, c: sNode.c, layer: LAYER_WIDE_BASE };
@@ -1241,21 +1488,65 @@
                 MakeMaze(retryDepth + 1);
                 return;
             } else {
-                // Ultimate fallback: pick only unobstructed wide cells without bridges
-                const cleanWide = [];
-                for (let r = 1; r <= gMaxRow; r++) {
-                    for (let c = 1; c <= gMaxCol; c++) {
-                        if (!IsRamp(r, c) &&
-                            (GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) !== 0 &&
-                            (GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) === 0 &&
-                            (GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) === 0 &&
-                            (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) === 0) {
-                            cleanWide.push({ r, c, layer: LAYER_WIDE_BASE });
+                // Last resort: the two plain lower-plane cells farthest apart (Start and End always stay on the lower plane)
+                const ground = new Set();
+                for (let r = 1; r <= gMaxRow; r++)
+                    for (let c = 1; c <= gMaxCol; c++)
+                        if (isPlainGround(r, c)) ground.add(nodeKey({ r, c, layer: LAYER_WIDE_BASE }));
+                const farthestGround = (from) => {
+                    let best = from, bestD = -1;
+                    for (const [k, d] of computeMoveDistancesFrom(from)) {
+                        if (d > bestD && ground.has(k)) {
+                            const [pr, pc, pl] = k.split(',').map(Number);
+                            bestD = d;
+                            best = { r: pr, c: pc, layer: pl };
                         }
                     }
+                    return best;
+                };
+                if (ground.size >= 2) {
+                    const [fr, fc] = ground.values().next().value.split(',').map(Number);
+                    const a = farthestGround({ r: fr, c: fc, layer: LAYER_WIDE_BASE });
+                    gStartPos = a;
+                    gEndPos = farthestGround(a);
+                } else {
+                    gStartPos = { r: seedR, c: seedC, layer: LAYER_WIDE_BASE };
+                    const lastNode = allCarvedNodes[allCarvedNodes.length - 1];
+                    gEndPos = { r: lastNode.r, c: lastNode.c, layer: LAYER_WIDE_BASE };
                 }
-                gStartPos = cleanWide.length > 0 ? cleanWide[0] : { r: seedR, c: seedC, layer: LAYER_WIDE_BASE };
-                gEndPos = cleanWide.length > 1 ? cleanWide[cleanWide.length - 1] : { r: seedR, c: seedC, layer: LAYER_WIDE_BASE };
+            }
+
+            // Crossroads: tree mazes almost never have 4-way junctions, so on levels that have them open the
+            // missing side of one 3-way junction onto a plain neighbour (never Start or End). (In Amazing3D this
+            // cell is also roofed over as an ordinary covered tunnel; the 2D map simply draws a crossroads.)
+            if (cfg.crossroads) {
+                const openCount = (m) => ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+                const threeWays = [];
+                for (let r = 1; r <= gMaxRow; r++) {
+                    for (let c = 1; c <= gMaxCol; c++) {
+                        if (!isPlainGround(r, c)) continue;
+                        const m = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
+                        if (openCount(m) !== 3) continue;
+                        let d = 0;
+                        while ((m & (1 << d)) !== 0) d++;
+                        const n = stepCoord(r, c, d);
+                        if (!isPlainGround(n.r, n.c)) continue;
+                        if ((n.r === gStartPos.r && n.c === gStartPos.c) || (n.r === gEndPos.r && n.c === gEndPos.c)) continue;
+                        threeWays.push({ r, c, d });
+                    }
+                }
+                if (threeWays.length > 0) {
+                    const t = threeWays[Math.floor(Math.random() * threeWays.length)];
+                    const n = stepCoord(t.r, t.c, t.d);
+                    MarkSquare(t.r, t.c, LAYER_WIDE_BASE, t.d);
+                    MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(t.d));
+                    // Keep it only if the route still teaches this level's features and stays long enough.
+                    if (!meetsCrossingRequirement(gStartPos, gEndPos) ||
+                        findShortestPath(gStartPos, gEndPos).length - 1 < minSolutionMoves) {
+                        PutSquare(t.r, t.c, LAYER_WIDE_BASE, GetSquare(t.r, t.c, LAYER_WIDE_BASE) & ~(1 << t.d));
+                        PutSquare(n.r, n.c, LAYER_WIDE_BASE, GetSquare(n.r, n.c, LAYER_WIDE_BASE) & ~(1 << DirOpp(t.d)));
+                    }
+                }
             }
 
             gPlayer = { ...gStartPos };

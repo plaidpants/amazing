@@ -4,9 +4,10 @@
  *   - Unified Macintosh window: Top Stats Bar + 1-Bit Maze + Bottom Controls Bar
  *   - Always fits the whole maze on the Android screen (no scrolling or rotation)
  *   - Drag a finger from the player along the corridors (no D-pad)
- *   - Easy..Hard primitive circle radio buttons; regenerates only on "New Game"
+ *   - 24 levels picked with a "Level [<] n [>]" stepper; regenerates only on "New Game",
+ *     which becomes "Next Level" after a solve
  *   - Temporary 8s dotted/dashed 1-bit solution overlay from Player to Goal
- *   - Timer + per-skill solves & best time persisted in localStorage
+ *   - Timer + per-level solves & best time persisted in localStorage (all 24 in the stats dialog)
  *   - 1984 Macintosh Penguin overlay + bugle fanfare + 1-bit fireworks on solve
  * ============================================================================ */
 'use strict';
@@ -25,8 +26,19 @@ const TOP_BAR_LOGICAL_H = 34;
 const BOT_BAR_LOGICAL_H = 42;
 const SOLUTION_DISPLAY_SECONDS = 8.0;
 const STORAGE_PREFIX = 'amazing2d_';
+// Stats from the original 4-level game do not map onto the 24 levels, so they live under new keys
+// ('amazing2d_lv_...') and the old ones are cleared once.
+const STATS_PREFIX = 'amazing2d_lv_';
+const LEVEL_INTRO_SECONDS = 10;
+(function clearOldFourLevelStats() {
+    for (let lvl = 0; lvl < 4; lvl++) {
+        for (const k of ['solves_L', 'best_L', 'total_L', 'timed_L']) localStorage.removeItem(STORAGE_PREFIX + k + lvl);
+    }
+    localStorage.removeItem(STORAGE_PREFIX + 'pendingSkill');
+})();
 
-let pendingSkill = clampInt(parseInt(localStorage.getItem(STORAGE_PREFIX + 'pendingSkill') || '0', 10), 0, 3);
+// The last level played is remembered; the stepper picks pendingSkill and New Game builds it.
+let pendingSkill = clampInt(parseInt(localStorage.getItem(STORAGE_PREFIX + 'lastLevel') || '0', 10) || 0, 0, LAST_LEVEL);
 let hapticsEnabled = localStorage.getItem(STORAGE_PREFIX + 'haptics') !== '0';
 let activeSolutionNodes = [];
 let solutionTimer = null;
@@ -52,19 +64,19 @@ function fmtStatTime(sec) {
 
 /* -------------------------------------------------------------- stats store */
 function getSolves(lvl) {
-    return parseInt(localStorage.getItem(STORAGE_PREFIX + 'solves_L' + lvl) || '0', 10) || 0;
+    return parseInt(localStorage.getItem(STATS_PREFIX + 'solves_L' + lvl) || '0', 10) || 0;
 }
 
 function getBest(lvl) {
-    return parseFloat(localStorage.getItem(STORAGE_PREFIX + 'best_L' + lvl) || '0') || 0;
+    return parseFloat(localStorage.getItem(STATS_PREFIX + 'best_L' + lvl) || '0') || 0;
 }
 
 function getTotalTime(lvl) {
-    return parseFloat(localStorage.getItem(STORAGE_PREFIX + 'total_L' + lvl) || '0') || 0;
+    return parseFloat(localStorage.getItem(STATS_PREFIX + 'total_L' + lvl) || '0') || 0;
 }
 
 function getTimedSolves(lvl) {
-    return parseInt(localStorage.getItem(STORAGE_PREFIX + 'timed_L' + lvl) || '0', 10) || 0;
+    return parseInt(localStorage.getItem(STATS_PREFIX + 'timed_L' + lvl) || '0', 10) || 0;
 }
 
 function getAverage(lvl) {
@@ -78,23 +90,23 @@ function getAverage(lvl) {
 }
 
 function recordSolve(lvl, seconds) {
-    localStorage.setItem(STORAGE_PREFIX + 'solves_L' + lvl, String(getSolves(lvl) + 1));
+    localStorage.setItem(STATS_PREFIX + 'solves_L' + lvl, String(getSolves(lvl) + 1));
     const best = getBest(lvl);
     if (best <= 0.01 || seconds < best) {
-        localStorage.setItem(STORAGE_PREFIX + 'best_L' + lvl, String(seconds));
+        localStorage.setItem(STATS_PREFIX + 'best_L' + lvl, String(seconds));
     }
     if (seconds > 0) {
-        localStorage.setItem(STORAGE_PREFIX + 'total_L' + lvl, String(getTotalTime(lvl) + seconds));
-        localStorage.setItem(STORAGE_PREFIX + 'timed_L' + lvl, String(getTimedSolves(lvl) + 1));
+        localStorage.setItem(STATS_PREFIX + 'total_L' + lvl, String(getTotalTime(lvl) + seconds));
+        localStorage.setItem(STATS_PREFIX + 'timed_L' + lvl, String(getTimedSolves(lvl) + 1));
     }
 }
 
 function clearAllStats() {
-    for (let lvl = 0; lvl < 4; lvl++) {
-        localStorage.removeItem(STORAGE_PREFIX + 'solves_L' + lvl);
-        localStorage.removeItem(STORAGE_PREFIX + 'best_L' + lvl);
-        localStorage.removeItem(STORAGE_PREFIX + 'total_L' + lvl);
-        localStorage.removeItem(STORAGE_PREFIX + 'timed_L' + lvl);
+    for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
+        localStorage.removeItem(STATS_PREFIX + 'solves_L' + lvl);
+        localStorage.removeItem(STATS_PREFIX + 'best_L' + lvl);
+        localStorage.removeItem(STATS_PREFIX + 'total_L' + lvl);
+        localStorage.removeItem(STATS_PREFIX + 'timed_L' + lvl);
     }
 }
 
@@ -156,8 +168,20 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ------------------------------------------------------------- stats header */
+// A one-line "New: ..." note in the top bar the first time a level adds a feature (first 10 s of play).
+function activeIntroNote() {
+    const note = SKILL_CONFIGS[gSkillLevel].intro;
+    if (!note || gGameWon || localStorage.getItem(STORAGE_PREFIX + 'introSeen_L' + gSkillLevel) === '1') return null;
+    if (timerElapsed() >= LEVEL_INTRO_SECONDS) {
+        localStorage.setItem(STORAGE_PREFIX + 'introSeen_L' + gSkillLevel, '1');
+        return null;
+    }
+    return note;
+}
+
 function updateStatsUI() {
-    const lvl = clampInt(pendingSkill, 0, 3);
+    const lvl = clampInt(pendingSkill, 0, LAST_LEVEL);
+    const introNote = (lvl === gSkillLevel) ? activeIntroNote() : null;
     const solves = getSolves(lvl);
     const best = fmtStatTime(getBest(lvl));
     const cur = fmtTime(timerElapsed());
@@ -169,6 +193,8 @@ function updateStatsUI() {
         statsText.textContent = isPortrait
             ? `${prefix}  Time: ${cur}\nSolves: ${solves}   Best: ${best}`
             : `${prefix}  Time: ${cur}   Solves: ${solves}   Best: ${best}`;
+    } else if (introNote) {
+        statsText.textContent = introNote;
     } else {
         statsText.textContent = isPortrait
             ? `Time: ${cur}   Lv.${lvl + 1}\nSolves: ${solves}   Best: ${best}`
@@ -382,13 +408,14 @@ function triggerWin() {
     activeSolutionNodes = [];
     updateSolutionButtonUI();
 
-    const lvl = clampInt(gSkillLevel, 0, 3);
+    const lvl = clampInt(gSkillLevel, 0, LAST_LEVEL);
     if (!solutionUsedThisMaze) {
         recordSolve(lvl, timerElapsed());
     }
     showPenguin = true;
     renderAll();
     updateStatsUI();
+    updateLevelControls();
     setMenusOpen(true);
     hapticWin();
     playSound('fanfare', 0.9);
@@ -530,8 +557,6 @@ function layoutMenus(instant) {
 }
 
 /* ------------------------------------------------------------------- layout */
-const BASE_WALKS = [55, 110, 170, 240];
-const BASE_CELLS = 620;
 
 function getBarHeights(H) {
     const topH = Math.max(26, Math.min(44, Math.round(H * 0.08)));
@@ -539,22 +564,26 @@ function getBarHeights(H) {
     return { topH, botH };
 }
 
-// Sizes the maze grid to ~2x larger paths (9 rows) and fills the screen at an exact
-// integer device-pixel multiple per maze pixel so 1-bit checkerboard & edges stay crisp.
-function configureScreenGrid(level) {
+// Caps the maze grid so paths stay big enough for a finger: 9 rows on a phone, more on a tablet.
+// The cap follows the screen's physical size (CSS px = Android dp, ~1/160 inch), not its resolution:
+// a ~400 dp tall landscape phone gets 9 rows, an ~800 dp tablet about 18 (at most 20, Level 24's height).
+// Columns are as many as fit the screen at that path size. Small early levels stay at their own size
+// and layout() draws them at a bigger exact integer device-pixel multiple, so 1-bit edges stay crisp.
+const PHONE_ROWS = 9;
+const PHONE_SHORT_SIDE_DP = 400;
+function configureScreenGrid() {
     const dpr = window.devicePixelRatio || 1;
     const W_dev = Math.max(240, Math.round(window.innerWidth * dpr));
     const H_dev = Math.max(160, Math.round(window.innerHeight * dpr));
 
-    const rows = 9;
+    const shortSideDp = Math.min(window.innerWidth, window.innerHeight);
+    const rows = Math.max(PHONE_ROWS, Math.min(20, Math.floor(PHONE_ROWS * shortSideDp / PHONE_SHORT_SIDE_DP)));
     const fbH = rows * TILE_STRIDE + MARGIN_Y * 2;
     const intScale = Math.max(1, Math.floor(H_dev / fbH));
     const cols = Math.max(12, Math.floor((W_dev / intScale - MARGIN_X * 2) / TILE_STRIDE));
 
-    const cfg = SKILL_CONFIGS[level];
-    cfg.rows = rows;
-    cfg.cols = cols;
-    cfg.numWalks = Math.max(18, Math.round(BASE_WALKS[level] * (rows * cols) / BASE_CELLS));
+    gScreenMaxRows = rows;
+    gScreenMaxCols = cols;
 }
 
 function layout() {
@@ -769,21 +798,26 @@ function attachPressFeedback(el, action) {
     el.addEventListener('pointercancel', () => el.classList.remove('pressed'));
 }
 
+let refreshLevelStepper = () => {};
+
 function renderSkillRadios() {
-    const box = document.getElementById('skillRadios');
-    box.innerHTML = '';
-    for (let i = 0; i < 4; i++) {
-        const radio = document.createElement('div');
-        radio.className = 'mac-radio' + (i === pendingSkill ? ' checked' : '');
-        attachPressFeedback(radio, () => selectPendingSkill(i));
-        box.appendChild(radio);
-    }
+    refreshLevelStepper = buildLevelStepper(document.getElementById('skillGroup'),
+        () => pendingSkill, (d) => selectPendingSkill(pendingSkill + d), attachPressFeedback);
+}
+
+// After a solve, New Game becomes "Next Level" unless another level has already been picked with the arrows.
+function isNextLevelOffered() {
+    return !!gGameWon && pendingSkill === gSkillLevel && gSkillLevel < LAST_LEVEL;
+}
+
+function updateLevelControls() {
+    refreshLevelStepper();
+    btnNew.textContent = isNextLevelOffered() ? 'Next Level' : 'New Game';
 }
 
 function selectPendingSkill(i) {
-    pendingSkill = clampInt(i, 0, 3);
-    localStorage.setItem(STORAGE_PREFIX + 'pendingSkill', String(pendingSkill));
-    renderSkillRadios();
+    pendingSkill = clampInt(i, 0, LAST_LEVEL);
+    updateLevelControls();
     updateStatsUI();
 }
 
@@ -793,15 +827,18 @@ function newGame() {
         solutionTimer = null;
     }
     stopFireworks();
+    if (isNextLevelOffered()) pendingSkill = gSkillLevel + 1;
     gSkillLevel = pendingSkill;
+    localStorage.setItem(STORAGE_PREFIX + 'lastLevel', String(gSkillLevel));
     gShowingSolution = false;
     solutionUsedThisMaze = false;
     activeSolutionNodes = [];
     showPenguin = false;
-    configureScreenGrid(gSkillLevel);
+    configureScreenGrid();
     MakeMaze();
     timerReset();
     updateSolutionButtonUI();
+    updateLevelControls();
     updateStatsUI();
     setMenusOpen(false);
 }
@@ -865,7 +902,6 @@ const btnCloseStats = document.getElementById('btnCloseStats');
 const btnCancelReset = document.getElementById('btnCancelReset');
 const btnConfirmReset = document.getElementById('btnConfirmReset');
 
-const LEVEL_NAMES = ['Lv.1 Easy', 'Lv.2', 'Lv.3', 'Lv.4 Hard'];
 let statsModalOpen = false;
 let pausedByStatsModal = false;
 
@@ -874,22 +910,32 @@ function setResetConfirm(confirming) {
     statsFooterConfirm.classList.toggle('hidden', !confirming);
 }
 
+// All 24 levels in two side-by-side halves of 12 rows; the picked level's cells are inverted.
 function renderStatsTable() {
     if (!statsTableBody) return;
     statsTableBody.innerHTML = '';
-    const activeLvl = clampInt(pendingSkill, 0, 3);
+    const activeLvl = clampInt(pendingSkill, 0, LAST_LEVEL);
+    const rowsPerCol = Math.ceil(LEVEL_COUNT / 2);
     let totalSolves = 0;
     let totalTime = 0;
     let totalTimed = 0;
     let overallBest = 0;
 
-    for (let lvl = 0; lvl < 4; lvl++) {
+    const cells = (lvl, split) => {
+        if (lvl >= LEVEL_COUNT) return `<td${split ? ' class="col-split"' : ''}></td><td></td><td></td><td></td>`;
+        const cls = (lvl === activeLvl) ? 'active-level' : '';
+        const c = (extra) => ` class="${[cls, extra].filter(Boolean).join(' ')}"`;
+        return `<td${c(split ? 'col-split' : '')}>${lvl + 1}</td>` +
+            `<td${c('')}>${getSolves(lvl)}</td>` +
+            `<td${c('')}>${fmtStatTime(getBest(lvl))}</td>` +
+            `<td${c('')}>${fmtStatTime(getAverage(lvl))}</td>`;
+    };
+
+    for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
         const solves = getSolves(lvl);
         const best = getBest(lvl);
-        const avg = getAverage(lvl);
         const timed = getTimedSolves(lvl);
         const tSum = getTotalTime(lvl);
-
         totalSolves += solves;
         if (timed > 0 && tSum > 0) {
             totalTimed += timed;
@@ -901,14 +947,11 @@ function renderStatsTable() {
         if (best > 0 && (overallBest <= 0 || best < overallBest)) {
             overallBest = best;
         }
+    }
 
+    for (let k = 0; k < rowsPerCol; k++) {
         const tr = document.createElement('tr');
-        if (lvl === activeLvl) tr.className = 'active-level';
-        tr.innerHTML =
-            `<td>${LEVEL_NAMES[lvl]}</td>` +
-            `<td>${solves}</td>` +
-            `<td>${fmtStatTime(best)}</td>` +
-            `<td>${fmtStatTime(avg)}</td>`;
+        tr.innerHTML = cells(k, false) + cells(k + rowsPerCol, true);
         statsTableBody.appendChild(tr);
     }
 
@@ -916,10 +959,10 @@ function renderStatsTable() {
     const totalTr = document.createElement('tr');
     totalTr.className = 'total-row';
     totalTr.innerHTML =
-        `<td>Total</td>` +
-        `<td>${totalSolves}</td>` +
-        `<td>${fmtStatTime(overallBest)}</td>` +
-        `<td>${fmtStatTime(overallAvg)}</td>`;
+        `<td colspan="2">Total</td>` +
+        `<td colspan="2">Solves ${totalSolves}</td>` +
+        `<td colspan="2">Best ${fmtStatTime(overallBest)}</td>` +
+        `<td colspan="2">Avg ${fmtStatTime(overallAvg)}</td>`;
     statsTableBody.appendChild(totalTr);
 }
 
@@ -932,8 +975,8 @@ function layoutStatsDialog() {
 
     const safeW = Math.max(220, (isPortrait ? H : W) - (isPortrait ? safeInsets.top + safeInsets.bottom : safeInsets.left + safeInsets.right) - 24);
     const safeH = Math.max(200, (isPortrait ? W : H) - (isPortrait ? safeInsets.left + safeInsets.right : safeInsets.top + safeInsets.bottom) - 24);
-    const dlgW = Math.min(safeW, isPortrait ? 340 : 410);
-    const fontPx = Math.max(12, Math.min(16, Math.round(Math.min(dlgW / 24, safeH / 18))));
+    const dlgW = Math.min(safeW, isPortrait ? 400 : 620);
+    const fontPx = Math.max(9, Math.min(16, Math.round(Math.min(dlgW / 36, safeH / 27))));
 
     statsDialog.style.width = dlgW + 'px';
     statsDialog.style.fontSize = fontPx + 'px';

@@ -260,6 +260,52 @@ body.menus-open #controlsPanel {
     line-height: 1;
 }
 
+/* "Level [<] 7 [>]" stepper built from 1984 Mac scroll-bar arrow boxes */
+.level-stepper {
+    gap: 0 !important;
+}
+
+.level-stepper .stepper-label {
+    margin-right: 0.45em;
+    line-height: 1;
+}
+
+.level-stepper .stepper-num {
+    min-width: 2.1em;
+    text-align: center;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+.scroll-arrow-box {
+    position: relative;
+    width: 1.6em;
+    height: 1.6em;
+    padding: 0;
+    border: 1px solid #000;
+    background: #fff;
+    color: #000;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    outline: none;
+    cursor: pointer;
+}
+
+.scroll-arrow-box::before {
+    content: '';
+    position: absolute;
+    inset: -0.35em;
+}
+
+.scroll-arrow-box svg {
+    width: 0.8em;
+    height: 1em;
+    display: block;
+}
+
 #skillRadios {
     display: flex;
     align-items: center;
@@ -444,8 +490,28 @@ body.menus-portrait #buttonGroup {
     border-bottom: 2px solid #000;
 }
 
-#statsTable tr.active-level td:first-child {
-    text-decoration: underline;
+#statsTable th,
+#statsTable td {
+    padding: 0.16em 0.35em;
+}
+
+#statsTable th:first-child,
+#statsTable td:first-child,
+#statsTable .col-split {
+    text-align: right;
+}
+
+#statsTable .col-split {
+    border-left: 2px solid #000;
+}
+
+#statsTable td.active-level {
+    background: #000;
+    color: #fff;
+}
+
+#statsTable tr.total-row td:first-child {
+    text-align: left;
 }
 
 #statsTable tr.total-row td {

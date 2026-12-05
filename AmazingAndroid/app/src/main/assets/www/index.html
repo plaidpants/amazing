@@ -36,11 +36,8 @@
         <!-- Bottom controls bar matching the 3D in-game wrist map -->
         <div id="controlsPanel">
             <div id="topControlsRow">
-                <div id="skillGroup">
-                    <span class="skill-label">Easy</span>
-                    <div id="skillRadios"></div>
-                    <span class="skill-label">Hard</span>
-                </div>
+                <!-- "Level [<] 7 [>]" stepper built from 1984 scroll-bar arrow boxes -->
+                <div id="skillGroup" class="level-stepper"></div>
                 <div id="hapticToggle" class="mac-check-wrap checked" role="checkbox" aria-checked="true" aria-label="Haptic Feedback">
                     <div class="mac-checkbox"></div>
                     <svg class="vib-icon" viewBox="0 0 18 16" fill="currentColor" aria-hidden="true">
@@ -70,10 +67,15 @@
                 <span class="mac-titlebar-text">Statistics</span>
             </div>
             <div id="statsDialogBody">
+                <!-- All 24 levels in two side-by-side halves; the picked level's row is inverted -->
                 <table id="statsTable">
                     <thead>
                         <tr>
-                            <th>Level</th>
+                            <th>Lv</th>
+                            <th>Solves</th>
+                            <th>Best</th>
+                            <th>Avg</th>
+                            <th class="col-split">Lv</th>
                             <th>Solves</th>
                             <th>Best</th>
                             <th>Avg</th>
@@ -100,6 +102,7 @@
 
     <script src="penguin.js"></script>
     <script src="engine.js"></script>
+    <script src="levels-ui.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

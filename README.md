@@ -12,16 +12,16 @@ https://github.com/plaidpants/Amazing3D
 
 ## Contents
 
-- `amazing_1984_macintosh_port.html` — Self-contained 1-bit Macintosh web port with 4 difficulty levels (flat wide paths, 90° overpasses, upper narrow walkways, and diagonal ramps).
+- `amazing_1984_macintosh_port.html` — Self-contained 1-bit Macintosh web port with 24 levels (shared with Amazing3D): Level 1 is a tiny flat maze and Level 24 is the original game's Hard setting, with overpasses, upper narrow walkways and diagonal ramps introduced one at a time.
 - `AmazingAndroid/` — Standalone Android WebView app (`Amazing2D`) featuring full-screen edge-swipe menus, landscape/portrait orientation support, and optional step haptics.
 - `Macintosh 68K Assembly Decompilation.pdf` — Decompilation notes from the original 1984 `APPL/MAZE` binary.
 
 ## Gameplay & Rendering Highlights
 
-- **Difficulty & Maze Generation**: Level 4 (`Hard`) is tuned for deeper multi-layer weaves (`rampChance: 0.24`, `bridgeChance: 0.92`), and Start/End placement uses BFS shortest-path move distance so solutions always require a meaningful number of moves.
+- **Difficulty & Maze Generation**: 24 levels picked with a 1984-style `Level ◁ n ▷` stepper; after a solve, New becomes Next Level. Sizes grow slowly (square mazes mixed in), early levels get a few loops, each level's route must use its new feature, and Start/End are always lower-plane dead ends at least a minimum number of BFS moves apart (sometimes back to back, with the long way round). Level 24 matches the original Hard (`rampChance: 0.24`, `bridgeChance: 0.92`).
 - **Crisp 1-Bit Scaling & Dragging**: Canvas sizing locks to exact integer physical device-pixel multiples to prevent checkerboard Moiré patterns, and 1-step-ahead BFS dragging glides smoothly around corners.
 - **Layer-Aware Solution Overlay**: Draws `2×2` dots on wide lower paths and `1×2` / `2×1` ticks on narrow upper paths starting from the last correct point on your current path, occluded cleanly beneath overpasses and dismissed as soon as you click the map.
-- **Timer, Statistics & Victory Penguin**: Tracks per-level solves, best times, and averages (excluding runs where Solution was used), pauses automatically when switching tabs/apps, and includes a Trophy statistics dialog with reset confirmation plus a tap-to-toggle 1984 victory penguin overlay.
+- **Timer, Statistics & Victory Penguin**: Tracks solves, best times, and averages for all 24 levels (excluding runs where Solution was used), pauses automatically when switching tabs/apps, and includes a Trophy statistics dialog with reset confirmation plus a tap-to-toggle 1984 victory penguin overlay.
 
 ## Building the Android APK
 
