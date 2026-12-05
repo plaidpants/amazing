@@ -344,6 +344,114 @@ body.menus-open #controlsPanel {
     box-shadow: inset 0 0 0 1px #000;
 }
 
+/* Smaller push button beside the level stepper */
+.mac-btn.mac-btn-small {
+    min-width: 0;
+    padding: 0 0.6em;
+    height: 1.85em;
+    font-size: 0.88em;
+}
+
+/* Default button: the 1984 thick rounded outline */
+.mac-btn.mac-btn-default {
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000;
+}
+
+/* ---------- Custom maze dialog ---------- */
+#customDialogBody {
+    padding: 0.8em 1em 0.9em;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9em;
+}
+
+.custom-size-row {
+    display: flex;
+    justify-content: center;
+    gap: 1.6em;
+    margin-bottom: 0.8em;
+}
+
+.custom-choices {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 1em;
+    row-gap: 0.55em;
+    align-items: center;
+}
+
+/* Portrait: each label sits over its choices */
+#customDialog.stacked .custom-choices {
+    grid-template-columns: 1fr;
+    row-gap: 0.2em;
+}
+
+#customDialog.stacked .custom-choice-label {
+    margin-top: 0.35em;
+}
+
+.custom-choice-label {
+    white-space: nowrap;
+}
+
+.custom-choice-label.off {
+    color: #999;
+}
+
+.custom-choice-options {
+    display: flex;
+    gap: 0.4em 1.1em;
+}
+
+.custom-choice {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: #000;
+    white-space: nowrap;
+    outline: none;
+    cursor: pointer;
+}
+
+.custom-choice::before {
+    content: '';
+    position: absolute;
+    inset: -0.3em -0.4em;
+}
+
+.custom-choice:disabled {
+    color: #999;
+}
+
+.custom-radio {
+    width: 1em;
+    height: 1em;
+    box-sizing: border-box;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    background: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.custom-choice.checked .custom-radio::after {
+    content: '';
+    width: 0.4em;
+    height: 0.4em;
+    background: currentColor;
+    border-radius: 50%;
+}
+
+.custom-choice.pressed .custom-radio {
+    box-shadow: inset 0 0 0 1px #000;
+}
+
 #buttonGroup {
     display: flex;
     align-items: center;
@@ -409,7 +517,8 @@ body.menus-portrait #buttonGroup {
 }
 
 /* ---------- 1-bit Macintosh Statistics Modal ---------- */
-#statsModalBackdrop {
+#statsModalBackdrop,
+#customModalBackdrop {
     position: absolute;
     inset: 0;
     z-index: 40;
@@ -423,7 +532,8 @@ body.menus-portrait #buttonGroup {
     background-position: 0 0, 0 2px, 2px -2px, -2px 0;
 }
 
-#statsDialog {
+#statsDialog,
+#customDialog {
     position: absolute;
     left: 0;
     top: 0;
@@ -542,7 +652,8 @@ body.menus-portrait #buttonGroup {
     gap: 0.5em;
 }
 
-#statsDialog .mac-btn {
+#statsDialog .mac-btn,
+#customDialog .mac-btn {
     min-width: 5.6em;
     height: 1.95em;
     padding: 0 0.7em;

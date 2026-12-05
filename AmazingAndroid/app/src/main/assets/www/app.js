@@ -5,7 +5,8 @@
  *   - Always fits the whole maze on the Android screen (no scrolling or rotation)
  *   - Drag a finger from the player along the corridors (no D-pad)
  *   - 24 levels picked with a "Level [<] n [>]" stepper; regenerates only on "New Game",
- *     which becomes "Next Level" after a solve
+ *     which becomes "Next Level" after a solve; Solution becomes "Replay" (same level, new maze)
+ *   - Custom... dialog: a maze of your own size (up to what fits the screen) and features
  *   - Temporary 8s dotted/dashed 1-bit solution overlay from Player to Goal
  *   - Timer + per-level solves & best time persisted in localStorage (all 24 in the stats dialog)
  *   - 1984 Macintosh Penguin overlay + bugle fanfare + 1-bit fireworks on solve
@@ -29,6 +30,7 @@ const STORAGE_PREFIX = 'amazing2d_';
 // Stats from the original 4-level game do not map onto the 24 levels, so they live under new keys
 // ('amazing2d_lv_...') and the old ones are cleared once.
 const STATS_PREFIX = 'amazing2d_lv_';
+const CUSTOM_STATS_ID = 'C'; // all custom mazes share one stats row
 const LEVEL_INTRO_SECONDS = 10;
 (function clearOldFourLevelStats() {
     for (let lvl = 0; lvl < 4; lvl++) {
@@ -39,6 +41,12 @@ const LEVEL_INTRO_SECONDS = 10;
 
 // The last level played is remembered; the stepper picks pendingSkill and New Game builds it.
 let pendingSkill = clampInt(parseInt(localStorage.getItem(STORAGE_PREFIX + 'lastLevel') || '0', 10) || 0, 0, LAST_LEVEL);
+// Custom maze settings are remembered; while the stepper shows "Custom", New Game builds another custom maze.
+let customSettings = normalizeCustomSettings(null);
+try {
+    customSettings = normalizeCustomSettings(JSON.parse(localStorage.getItem(STORAGE_PREFIX + 'custom') || 'null'));
+} catch (_) { /* ignore */ }
+let pendingCustom = false;
 let hapticsEnabled = localStorage.getItem(STORAGE_PREFIX + 'haptics') !== '0';
 let activeSolutionNodes = [];
 let solutionTimer = null;
@@ -101,8 +109,12 @@ function recordSolve(lvl, seconds) {
     }
 }
 
+function allStatIds() {
+    return [...Array(LEVEL_COUNT).keys(), CUSTOM_STATS_ID];
+}
+
 function clearAllStats() {
-    for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
+    for (const lvl of allStatIds()) {
         localStorage.removeItem(STATS_PREFIX + 'solves_L' + lvl);
         localStorage.removeItem(STATS_PREFIX + 'best_L' + lvl);
         localStorage.removeItem(STATS_PREFIX + 'total_L' + lvl);
@@ -170,6 +182,7 @@ document.addEventListener('visibilitychange', () => {
 /* ------------------------------------------------------------- stats header */
 // A one-line "New: ..." note in the top bar the first time a level adds a feature (first 10 s of play).
 function activeIntroNote() {
+    if (gCustomConfig) return null;
     const note = SKILL_CONFIGS[gSkillLevel].intro;
     if (!note || gGameWon || localStorage.getItem(STORAGE_PREFIX + 'introSeen_L' + gSkillLevel) === '1') return null;
     if (timerElapsed() >= LEVEL_INTRO_SECONDS) {
@@ -180,10 +193,11 @@ function activeIntroNote() {
 }
 
 function updateStatsUI() {
-    const lvl = clampInt(pendingSkill, 0, LAST_LEVEL);
-    const introNote = (lvl === gSkillLevel) ? activeIntroNote() : null;
-    const solves = getSolves(lvl);
-    const best = fmtStatTime(getBest(lvl));
+    const statId = pendingCustom ? CUSTOM_STATS_ID : clampInt(pendingSkill, 0, LAST_LEVEL);
+    const lvLabel = pendingCustom ? 'Custom' : `Lv.${statId + 1}`;
+    const introNote = (!pendingCustom && statId === gSkillLevel) ? activeIntroNote() : null;
+    const solves = getSolves(statId);
+    const best = fmtStatTime(getBest(statId));
     const cur = fmtTime(timerElapsed());
     const rot = ((deviceRelDeg % 360) + 360) % 360;
     const isPortrait = (rot === 90 || rot === 270);
@@ -197,8 +211,8 @@ function updateStatsUI() {
         statsText.textContent = introNote;
     } else {
         statsText.textContent = isPortrait
-            ? `Time: ${cur}   Lv.${lvl + 1}\nSolves: ${solves}   Best: ${best}`
-            : `Time: ${cur}    Lv.${lvl + 1} Solves: ${solves}    Best: ${best}`;
+            ? `Time: ${cur}   ${lvLabel}\nSolves: ${solves}   Best: ${best}`
+            : `Time: ${cur}    ${lvLabel} Solves: ${solves}    Best: ${best}`;
     }
     statsPanel.classList.toggle('solved', !!gGameWon);
 }
@@ -382,9 +396,10 @@ function renderAll() {
 }
 
 /* ------------------------------------------- engine hooks (override globals) */
+// After a solve the Solution button becomes "Replay": the same level (or custom settings) with a new maze.
 function updateSolutionButtonUI() {
-    btnSolution.textContent = gShowingSolution ? 'Hide Sol' : 'Solution';
-    btnSolution.classList.toggle('invert', !!gShowingSolution);
+    btnSolution.textContent = gGameWon ? 'Replay' : (gShowingSolution ? 'Hide Sol' : 'Solution');
+    btnSolution.classList.toggle('invert', !gGameWon && !!gShowingSolution);
 }
 
 function updateLayerIndicator() {
@@ -408,9 +423,8 @@ function triggerWin() {
     activeSolutionNodes = [];
     updateSolutionButtonUI();
 
-    const lvl = clampInt(gSkillLevel, 0, LAST_LEVEL);
     if (!solutionUsedThisMaze) {
-        recordSolve(lvl, timerElapsed());
+        recordSolve(gCustomConfig ? CUSTOM_STATS_ID : clampInt(gSkillLevel, 0, LAST_LEVEL), timerElapsed());
     }
     showPenguin = true;
     renderAll();
@@ -554,6 +568,7 @@ function layoutMenus(instant) {
         controlsPanel.style.transition = '';
     }
     if (statsModalOpen) layoutStatsDialog();
+    if (customModalOpen) layoutCustomDialog();
 }
 
 /* ------------------------------------------------------------------- layout */
@@ -801,13 +816,16 @@ function attachPressFeedback(el, action) {
 let refreshLevelStepper = () => {};
 
 function renderSkillRadios() {
+    // From "Custom" either arrow goes back to the last level picked.
     refreshLevelStepper = buildLevelStepper(document.getElementById('skillGroup'),
-        () => pendingSkill, (d) => selectPendingSkill(pendingSkill + d), attachPressFeedback);
+        () => (pendingCustom ? -1 : pendingSkill),
+        (d) => selectPendingSkill(pendingCustom ? pendingSkill : pendingSkill + d), attachPressFeedback);
 }
 
-// After a solve, New Game becomes "Next Level" unless another level has already been picked with the arrows.
+// After a solve, New Game becomes "Next Level" unless another level has already been picked with the arrows
+// (never after a custom maze).
 function isNextLevelOffered() {
-    return !!gGameWon && pendingSkill === gSkillLevel && gSkillLevel < LAST_LEVEL;
+    return !!gGameWon && !gCustomConfig && !pendingCustom && pendingSkill === gSkillLevel && gSkillLevel < LAST_LEVEL;
 }
 
 function updateLevelControls() {
@@ -816,20 +834,32 @@ function updateLevelControls() {
 }
 
 function selectPendingSkill(i) {
+    pendingCustom = false;
     pendingSkill = clampInt(i, 0, LAST_LEVEL);
     updateLevelControls();
     updateStatsUI();
 }
 
-function newGame() {
+// replay: build the level (or custom settings) just played again, with a new maze.
+function newGame(replay = false) {
     if (solutionTimer) {
         clearTimeout(solutionTimer);
         solutionTimer = null;
     }
     stopFireworks();
-    if (isNextLevelOffered()) pendingSkill = gSkillLevel + 1;
-    gSkillLevel = pendingSkill;
-    localStorage.setItem(STORAGE_PREFIX + 'lastLevel', String(gSkillLevel));
+    if (replay) {
+        pendingCustom = !!gCustomConfig;
+        if (!pendingCustom) pendingSkill = gSkillLevel;
+    } else if (isNextLevelOffered()) {
+        pendingSkill = gSkillLevel + 1;
+    }
+    if (pendingCustom) {
+        gCustomConfig = buildCustomConfig(customSettings);
+    } else {
+        gCustomConfig = null;
+        gSkillLevel = pendingSkill;
+        localStorage.setItem(STORAGE_PREFIX + 'lastLevel', String(gSkillLevel));
+    }
     gShowingSolution = false;
     solutionUsedThisMaze = false;
     activeSolutionNodes = [];
@@ -844,7 +874,10 @@ function newGame() {
 }
 
 function toggleSolution() {
-    if (gGameWon) return;
+    if (gGameWon) {
+        newGame(true);
+        return;
+    }
     if (gShowingSolution) {
         if (solutionTimer) {
             clearTimeout(solutionTimer);
@@ -871,7 +904,7 @@ function toggleSolution() {
     renderAll();
 }
 
-attachPressFeedback(btnNew, newGame);
+attachPressFeedback(btnNew, () => newGame());
 attachPressFeedback(btnSolution, toggleSolution);
 
 const hapticToggleEl = document.getElementById('hapticToggle');
@@ -914,7 +947,7 @@ function setResetConfirm(confirming) {
 function renderStatsTable() {
     if (!statsTableBody) return;
     statsTableBody.innerHTML = '';
-    const activeLvl = clampInt(pendingSkill, 0, LAST_LEVEL);
+    const activeLvl = pendingCustom ? -1 : clampInt(pendingSkill, 0, LAST_LEVEL);
     const rowsPerCol = Math.ceil(LEVEL_COUNT / 2);
     let totalSolves = 0;
     let totalTime = 0;
@@ -931,7 +964,7 @@ function renderStatsTable() {
             `<td${c('')}>${fmtStatTime(getAverage(lvl))}</td>`;
     };
 
-    for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
+    for (const lvl of allStatIds()) {
         const solves = getSolves(lvl);
         const best = getBest(lvl);
         const timed = getTimedSolves(lvl);
@@ -955,6 +988,16 @@ function renderStatsTable() {
         statsTableBody.appendChild(tr);
     }
 
+    const customTr = document.createElement('tr');
+    customTr.className = 'total-row';
+    const cc = pendingCustom ? ' class="active-level"' : '';
+    customTr.innerHTML =
+        `<td colspan="2"${cc}>Custom</td>` +
+        `<td colspan="2"${cc}>Solves ${getSolves(CUSTOM_STATS_ID)}</td>` +
+        `<td colspan="2"${cc}>Best ${fmtStatTime(getBest(CUSTOM_STATS_ID))}</td>` +
+        `<td colspan="2"${cc}>Avg ${fmtStatTime(getAverage(CUSTOM_STATS_ID))}</td>`;
+    statsTableBody.appendChild(customTr);
+
     const overallAvg = totalTimed > 0 ? (totalTime / totalTimed) : 0;
     const totalTr = document.createElement('tr');
     totalTr.className = 'total-row';
@@ -968,6 +1011,12 @@ function renderStatsTable() {
 
 function layoutStatsDialog() {
     if (!statsDialog) return;
+    layoutModalDialog(statsDialog, 400, 620, (dlgW, safeH) => Math.min(dlgW / 36, safeH / 27));
+}
+
+// Centres a dialog in the safe area, turned to the way the phone is held (the app itself stays landscape).
+// fitFont(dialogWidth, safeHeight) picks the font size, which scales the whole dialog.
+function layoutModalDialog(dialog, maxPortraitW, maxLandscapeW, fitFont) {
     const W = window.innerWidth;
     const H = window.innerHeight;
     const rot = ((deviceRelDeg % 360) + 360) % 360;
@@ -975,24 +1024,24 @@ function layoutStatsDialog() {
 
     const safeW = Math.max(220, (isPortrait ? H : W) - (isPortrait ? safeInsets.top + safeInsets.bottom : safeInsets.left + safeInsets.right) - 24);
     const safeH = Math.max(200, (isPortrait ? W : H) - (isPortrait ? safeInsets.left + safeInsets.right : safeInsets.top + safeInsets.bottom) - 24);
-    const dlgW = Math.min(safeW, isPortrait ? 400 : 620);
-    const fontPx = Math.max(9, Math.min(16, Math.round(Math.min(dlgW / 36, safeH / 27))));
+    const dlgW = Math.min(safeW, isPortrait ? maxPortraitW : maxLandscapeW);
+    const fontPx = Math.max(9, Math.min(16, Math.round(fitFont(dlgW, safeH, isPortrait))));
 
-    statsDialog.style.width = dlgW + 'px';
-    statsDialog.style.fontSize = fontPx + 'px';
+    dialog.style.width = dlgW + 'px';
+    dialog.style.fontSize = fontPx + 'px';
 
     const cx = safeInsets.left + (W - safeInsets.left - safeInsets.right) / 2;
     const cy = safeInsets.top + (H - safeInsets.top - safeInsets.bottom) / 2;
-    const dlgH = statsDialog.offsetHeight || 240;
+    const dlgH = dialog.offsetHeight || 240;
 
-    statsDialog.style.left = Math.round(cx - dlgW / 2) + 'px';
-    statsDialog.style.top = Math.round(cy - dlgH / 2) + 'px';
+    dialog.style.left = Math.round(cx - dlgW / 2) + 'px';
+    dialog.style.top = Math.round(cy - dlgH / 2) + 'px';
 
     let rotDeg = 0;
     if (rot === 180) rotDeg = 180;
     else if (rot === 270) rotDeg = -90;
     else if (rot === 90) rotDeg = 90;
-    statsDialog.style.transform = `rotate(${rotDeg}deg)`;
+    dialog.style.transform = `rotate(${rotDeg}deg)`;
 }
 
 function openStatsModal() {
@@ -1043,6 +1092,69 @@ if (statsModalBackdrop) {
         }
     });
 }
+
+/* ------------------------------------------------------ custom maze dialog */
+const btnCustom = document.getElementById('btnCustom');
+const customModalBackdrop = document.getElementById('customModalBackdrop');
+const customDialog = document.getElementById('customDialog');
+let customModalOpen = false;
+let pausedByCustomModal = false;
+let customDraft = null;
+
+// Portrait stacks each label over its choices so the dialog fits the narrow side.
+function layoutCustomDialog() {
+    const rot = ((deviceRelDeg % 360) + 360) % 360;
+    customDialog.classList.toggle('stacked', rot === 90 || rot === 270);
+    layoutModalDialog(customDialog, 420, 640, (dlgW, safeH, isPortrait) =>
+        isPortrait ? Math.min(dlgW / 25, safeH / 36) : Math.min(dlgW / 37, safeH / 25));
+}
+
+// The size is capped to what fits this screen at a touchable path size (see configureScreenGrid).
+function openCustomModal() {
+    configureScreenGrid();
+    customDraft = { ...customSettings };
+    buildCustomMazeForm(document.getElementById('customForm'), customDraft,
+        Math.min(CUSTOM_MAX_ROWS, gScreenMaxRows || CUSTOM_MAX_ROWS),
+        Math.min(CUSTOM_MAX_COLS, gScreenMaxCols || CUSTOM_MAX_COLS), attachPressFeedback);
+    customModalOpen = true;
+    if (timer.running && !timer.paused) {
+        pausedByCustomModal = true;
+        pauseGameTimer();
+    } else {
+        pausedByCustomModal = false;
+    }
+    customModalBackdrop.classList.remove('hidden');
+    customModalBackdrop.setAttribute('aria-hidden', 'false');
+    layoutCustomDialog();
+}
+
+function closeCustomModal() {
+    if (!customModalOpen) return;
+    customModalOpen = false;
+    customModalBackdrop.classList.add('hidden');
+    customModalBackdrop.setAttribute('aria-hidden', 'true');
+    if (pausedByCustomModal) {
+        pausedByCustomModal = false;
+        resumeGameTimer(0);
+    }
+}
+
+attachPressFeedback(btnCustom, openCustomModal);
+attachPressFeedback(document.getElementById('btnCustomCancel'), closeCustomModal);
+attachPressFeedback(document.getElementById('btnCustomCreate'), () => {
+    customSettings = normalizeCustomSettings(customDraft);
+    localStorage.setItem(STORAGE_PREFIX + 'custom', JSON.stringify(customSettings));
+    pausedByCustomModal = false;
+    closeCustomModal();
+    pendingCustom = true;
+    newGame();
+});
+customModalBackdrop.addEventListener('pointerdown', (e) => {
+    if (e.target === customModalBackdrop) {
+        e.preventDefault();
+        closeCustomModal();
+    }
+});
 
 /* -------------------------------------------------- procedural 1984 audio */
 let actx = null;

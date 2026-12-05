@@ -38,6 +38,7 @@
             <div id="topControlsRow">
                 <!-- "Level [<] 7 [>]" stepper built from 1984 scroll-bar arrow boxes -->
                 <div id="skillGroup" class="level-stepper"></div>
+                <button id="btnCustom" class="mac-btn mac-btn-small" type="button">Custom...</button>
                 <div id="hapticToggle" class="mac-check-wrap checked" role="checkbox" aria-checked="true" aria-label="Haptic Feedback">
                     <div class="mac-checkbox"></div>
                     <svg class="vib-icon" viewBox="0 0 18 16" fill="currentColor" aria-hidden="true">
@@ -95,6 +96,22 @@
                             <button id="btnConfirmReset" class="mac-btn invert" type="button">Reset</button>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom maze dialog: pick the size and features, then Create -->
+    <div id="customModalBackdrop" class="hidden" aria-hidden="true">
+        <div id="customDialog" role="dialog" aria-modal="true" aria-label="Custom Maze">
+            <div class="mac-titlebar">
+                <span class="mac-titlebar-text">Custom Maze</span>
+            </div>
+            <div id="customDialogBody">
+                <div id="customForm"></div>
+                <div class="stats-footer-row">
+                    <button id="btnCustomCancel" class="mac-btn" type="button">Cancel</button>
+                    <button id="btnCustomCreate" class="mac-btn mac-btn-default" type="button">Create</button>
                 </div>
             </div>
         </div>

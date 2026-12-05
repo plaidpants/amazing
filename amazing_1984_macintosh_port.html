@@ -269,6 +269,56 @@
             border-radius: 50%;
         }
 
+        /* Custom maze dialog: Rows / Columns steppers, then one row of radio choices per feature */
+        .custom-size-row {
+            display: flex;
+            justify-content: center;
+            gap: 22px;
+            margin-bottom: 14px;
+        }
+        .custom-choices {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            column-gap: 14px;
+            row-gap: 8px;
+            align-items: center;
+            font-size: 11px;
+        }
+        .custom-choice-label.off { color: #999; }
+        .custom-choice-options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 14px;
+        }
+        .custom-choice {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: none;
+            border: 0;
+            padding: 0;
+            font: inherit;
+            color: #000;
+            cursor: pointer;
+        }
+        .custom-choice:disabled { color: #999; cursor: default; }
+        .custom-radio {
+            width: 12px;
+            height: 12px;
+            border: 2px solid currentColor;
+            border-radius: 50%;
+            background: #fff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .custom-choice.checked .custom-radio::after {
+            content: '';
+            width: 4px;
+            height: 4px;
+            background: currentColor;
+            border-radius: 50%;
+        }
         #mazeCanvas {
             display: block;
             background: #ffffff;
@@ -299,7 +349,9 @@
         <div class="flex flex-wrap items-center gap-1.5">
             <div class="level-stepper" id="quickLevelStepper" title="Pick a level ([ and ] keys); New builds it"></div>
             <button id="btnQuickNew" class="mac-btn text-[11px] py-1 px-2.5">New</button>
+            <button id="btnQuickReplay" class="mac-btn text-[11px] py-1 px-2.5" style="display:none" title="Play this level again with a new maze (R key)">Replay</button>
             <button id="btnQuickSkill" class="mac-btn text-[11px] py-1 px-2.5">Skill...</button>
+            <button id="btnQuickCustom" class="mac-btn text-[11px] py-1 px-2.5" title="Build a maze with your own size and features">Custom...</button>
             <button id="btnQuickSolve" class="mac-btn text-[11px] py-1 px-2.5">Solution</button>
             <button id="btnZoomToggle" class="mac-btn text-[11px] py-1 px-2.5" title="Cycle Exact Integer Pixel Scale">Zoom: Auto</button>
             <button id="btnQuickPig" class="mac-btn text-[11px] py-1 px-2.5" title="Steve Capps' hidden ResEdit stress-test mode">Start Pig</button>
@@ -341,7 +393,9 @@
                     <span>Maze</span>
                     <div class="mac-dropdown">
                         <div class="mac-dropdown-option" id="menuNew"><span>New</span><span>Ctrl+N</span></div>
+                        <div class="mac-dropdown-option" id="menuReplay"><span>Replay</span><span>R</span></div>
                         <div class="mac-dropdown-option" id="menuSkill"><span>Skill</span><span>Ctrl+K</span></div>
+                        <div class="mac-dropdown-option" id="menuCustom"><span>Custom...</span><span></span></div>
                         <div class="mac-dropdown-option" id="menuSolution"><span id="menuSolutionLabel">Solution</span><span>Ctrl+S</span></div>
                         <div class="mac-dropdown-divider"></div>
                         <div class="mac-dropdown-option" id="menuQuit"><span>Quit</span><span>Ctrl+Q</span></div>
@@ -403,6 +457,18 @@
                             <button id="dlgOK" class="mac-btn min-w-[82px]">OK</button>
                             <button id="dlgNewGame" class="mac-btn min-w-[96px]">New Game</button>
                             <button id="dlgCancel" class="mac-btn min-w-[82px]">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Custom maze dialog: pick the size and features, then Create -->
+                <div id="customModal" class="mac-modal-overlay">
+                    <div class="mac-dialog w-[460px]">
+                        <p class="text-xs font-bold mb-3">Custom maze:</p>
+                        <div id="customForm"></div>
+                        <div class="flex items-center justify-end gap-2" style="margin-top: 16px;">
+                            <button id="customCancel" class="mac-btn min-w-[82px]">Cancel</button>
+                            <button id="customCreate" class="mac-btn mac-btn-default min-w-[96px]">Create</button>
                         </div>
                     </div>
                 </div>
@@ -820,6 +886,56 @@
         const SURPRISE_MIN_SHARE = 0.70;        // ...whose route is at least this share of the maze's longest
         const UPPER_HEAVY_GROUND_SHARE = 0.30;  // lower-plane cells kept in a "mostly upper" maze
         let gBuildUpperHeavy = false;
+
+        // Custom maze (the Custom... dialog): while set, MakeMaze builds this instead of a ladder level.
+        // Settings are small option indexes so they can be saved as they are:
+        //   twist 0..2 (Low/Medium/High), loops 0..2 (None/Few/Many), over 0..3 (Off/Few/Some/Many),
+        //   upper 0..3 (Off/Some/Lots/Mostly), ramps 0..2 (Few/Some/Many), upperOver 0/1, crossroads 0/1,
+        //   route 0..2 (Short/Normal/Long)
+        let gCustomConfig = null;
+        const CUSTOM_MIN_SIZE = 5;
+        const CUSTOM_MAX_ROWS = 30;
+        const CUSTOM_MAX_COLS = 40;
+        const CUSTOM_DEFAULTS = { rows: 13, cols: 21, twist: 1, loops: 0, over: 2, upper: 0, ramps: 1, upperOver: 0, crossroads: 1, route: 1 };
+
+        function normalizeCustomSettings(s) {
+            const out = {};
+            const lim = { rows: [CUSTOM_MIN_SIZE, CUSTOM_MAX_ROWS], cols: [CUSTOM_MIN_SIZE, CUSTOM_MAX_COLS], twist: [0, 2], loops: [0, 2],
+                over: [0, 3], upper: [0, 3], ramps: [0, 2], upperOver: [0, 1], crossroads: [0, 1], route: [0, 2] };
+            for (const k in CUSTOM_DEFAULTS) {
+                const v = (s && Number.isFinite(+s[k])) ? Math.round(+s[k]) : CUSTOM_DEFAULTS[k];
+                out[k] = Math.max(lim[k][0], Math.min(lim[k][1], v));
+            }
+            return out;
+        }
+
+        function buildCustomConfig(settings) {
+            const s = normalizeCustomSettings(settings);
+            const pick = (arr, i) => arr[Math.max(0, Math.min(arr.length - 1, i))];
+            const cells = s.rows * s.cols;
+            const upper = s.upper, over = s.over, upperOver = upper > 0 && s.upperOver === 1;
+            // Below about 80 cells an all-upper maze can split apart, so tiny "Mostly" mazes get "Lots" instead
+            const mostlyUpper = upper === 3 && cells >= 80;
+            const walks = 40 + (upper > 0 ? 13 : 0) + (upperOver ? 13 : 0) + (over > 0 && upper > 0 ? 15 : 0);
+            const loops = [0, Math.max(2, Math.round(cells / 80)), Math.max(5, Math.round(cells / 25))][s.loops];
+            return L(s.rows, s.cols, walks, pick([999, 22, 14], s.twist), pick([0.05, 0.12, 0.22], s.twist),
+                pick([0.6, 0.85, 1.02], s.route), loops, {
+                    bridge: pick([0, 0.3, 0.6, 0.9], over), span: pick([1, 1, 2, 3], over), crossT: over > 0 ? 1 : 0,
+                    upper: upperOver ? 0.7 : 0, crossU: upperOver ? 1 : 0,
+                    ramp: upper > 0 ? pick([0.02, 0.08, 0.18], s.ramps) : 0,
+                    pressure: upper > 0 ? pick([0.05, 0.25, 0.45], s.ramps) : 0,
+                    fallback: upper > 0 ? pick([0.2, 0.7, 1], s.ramps) : 1,
+                    crossR: upper > 0 ? 1 : 0,
+                    share: pick([1, 0.25, 0.6, mostlyUpper ? 1 : 0.6], upper), heavy: mostlyUpper ? 1 : 0,
+                    straight: upper > 0 && s.ramps === 0, crossroads: s.crossroads === 1,
+                    label: 'Custom'
+                });
+        }
+
+        // The settings MakeMaze uses: the custom maze while one is set, otherwise the current level.
+        function activeMazeConfig() {
+            return gCustomConfig || SKILL_CONFIGS[gSkillLevel];
+        }
 
         let gSkillLevel = 0;   // Level of the maze being played (0 = Level 1)
         let gPendingLevel = 0; // Level picked with the stepper; New builds it
@@ -1550,7 +1666,7 @@
          *         on a cell where all 4 sub-layers are currently uncarved.
          */
         function MakeMaze(retryDepth = 0) {
-            const cfg = SKILL_CONFIGS[gSkillLevel];
+            const cfg = activeMazeConfig();
             gMaxRow = cfg.rows;
             gMaxCol = cfg.cols;
             MARGIN_X = Math.max(MAZE_MARGIN, Math.ceil((PENGUIN_MIN_FB_W - gMaxCol * TILE_STRIDE) / 2));
@@ -1927,7 +2043,7 @@
                 }
                 const minLoopLen = Math.max(6, Math.floor((gMaxRow + gMaxCol) / 3));
                 let opened = 0, attempts = 0;
-                while (opened < cfg.loops && wallCandidates.length > 0 && attempts < 60) {
+                while (opened < cfg.loops && wallCandidates.length > 0 && attempts < Math.max(60, cfg.loops * 15)) {
                     attempts++;
                     const w = wallCandidates.splice(Math.floor(Math.random() * wallCandidates.length), 1)[0];
                     const n = stepCoord(w.r, w.c, w.d);
@@ -2023,6 +2139,7 @@
 
             const minSolutionMoves = Math.max(8, Math.floor((gMaxRow + gMaxCol) * cfg.minMult));
 
+            let useFarthestGround = false;
             if (wideDeadEnds.length >= 2) {
                 const longPairs = [];
                 let bestPair = null;
@@ -2114,13 +2231,16 @@
                     gStartPos = { r: sNode.r, c: sNode.c, layer: LAYER_WIDE_BASE };
                     gEndPos = { r: eNode.r, c: eNode.c, layer: LAYER_WIDE_BASE };
                 } else {
-                    gStartPos = { r: wideDeadEnds[0].r, c: wideDeadEnds[0].c, layer: LAYER_WIDE_BASE };
-                    gEndPos = { r: wideDeadEnds[1].r, c: wideDeadEnds[1].c, layer: LAYER_WIDE_BASE };
+                    // No two dead ends are joined (a maze that split apart): use the last resort below
+                    useFarthestGround = true;
                 }
             } else if (retryDepth < 20) {
                 MakeMaze(retryDepth + 1);
                 return;
             } else {
+                useFarthestGround = true;
+            }
+            if (useFarthestGround) {
                 // Last resort: the two plain lower-plane cells farthest apart (Start and End always stay on the lower plane)
                 const ground = new Set();
                 for (let r = 1; r <= gMaxRow; r++)
@@ -2137,11 +2257,26 @@
                     }
                     return best;
                 };
-                if (ground.size >= 2) {
-                    const [fr, fc] = ground.values().next().value.split(',').map(Number);
-                    const a = farthestGround({ r: fr, c: fc, layer: LAYER_WIDE_BASE });
-                    gStartPos = a;
-                    gEndPos = farthestGround(a);
+                // The farthest-apart pair in each connected part of the maze; the longest of those wins.
+                let bestA = null, bestB = null, bestD = 0;
+                const visited = new Set();
+                for (const k of ground) {
+                    if (visited.has(k)) continue;
+                    const [fr, fc] = k.split(',').map(Number);
+                    const origin = { r: fr, c: fc, layer: LAYER_WIDE_BASE };
+                    for (const seen of computeMoveDistancesFrom(origin).keys()) visited.add(seen);
+                    const a = farthestGround(origin);
+                    const b = farthestGround(a);
+                    const d = computeMoveDistancesFrom(a).get(nodeKey(b)) || 0;
+                    if (d > bestD) { bestD = d; bestA = a; bestB = b; }
+                }
+                if (bestA) {
+                    gStartPos = bestA;
+                    gEndPos = bestB;
+                } else if (retryDepth < 60) {
+                    // No two plain lower-plane cells are joined at all: keep trying for a usable maze
+                    MakeMaze(retryDepth + 1);
+                    return;
                 } else {
                     gStartPos = { r: seedR, c: seedC, layer: LAYER_WIDE_BASE };
                     const lastNode = allCarvedNodes[allCarvedNodes.length - 1];
@@ -2347,11 +2482,11 @@
             gGameWon = true;
             timerStop();
             if (!solutionUsedThisMaze) {
-                recordSolve(gSkillLevel, timerElapsed());
+                recordSolve(gCustomConfig ? CUSTOM_STATS_ID : gSkillLevel, timerElapsed());
             }
             showPenguin = true;
             document.getElementById('statusText').textContent = solutionUsedThisMaze ? 'SOLVED (W/ SOL)' : 'SOLVED!';
-            document.getElementById('windowTitle').textContent = `Level ${gSkillLevel + 1} - Solved!`;
+            document.getElementById('windowTitle').textContent = `${gCustomConfig ? 'Custom maze' : 'Level ' + (gSkillLevel + 1)} - Solved!`;
             RenderEntireMaze();
             updateLevelControls();
             setTimeout(() => {
@@ -2564,6 +2699,11 @@
                     e.preventDefault();
                     stepPendingLevel(1);
                     break;
+                case 'r':
+                case 'R':
+                    e.preventDefault();
+                    replayMaze();
+                    break;
                 case 'Enter':
                     if (isNextLevelOffered()) {
                         e.preventDefault();
@@ -2657,38 +2797,158 @@
             return `<svg width="12" height="15" viewBox="0 0 12 15" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
         }
 
-        // Builds "Level [<] 7 [>]" inside `container`. get() returns the shown level (0-based), step(delta) changes it.
-        // Returns a refresh() function. At Level 1 / 24 the arrow box is left empty, the way an inactive 1984
-        // scroll bar shows no arrows.
-        function buildLevelStepper(container, get, step, bindPress) {
+        // Builds "Label [<] value [>]" inside `container`. opts: label, names [previous, next] (for screen readers),
+        // text() -> the shown value, canStep(delta), step(delta), repeat (hold an arrow to keep stepping).
+        // Returns a refresh() function. A disabled arrow box is left empty, the way an inactive 1984 scroll bar
+        // shows no arrows.
+        function buildStepper(container, opts, bindPress) {
             container.innerHTML = '';
             const label = document.createElement('span');
             label.className = 'stepper-label';
-            label.textContent = 'Level';
+            label.textContent = opts.label;
             const boxes = [];
             const num = document.createElement('span');
             num.className = 'stepper-num';
             let hot = -1;
             for (let b = 0; b < 2; b++) {
+                const delta = (b === 0) ? -1 : 1;
                 const box = document.createElement('button');
                 box.type = 'button';
                 box.className = 'scroll-arrow-box';
-                box.setAttribute('aria-label', b === 0 ? 'Previous level' : 'Next level');
+                box.setAttribute('aria-label', opts.names[b]);
                 box.addEventListener('pointerenter', () => { hot = b; refresh(); });
                 box.addEventListener('pointerleave', () => { hot = -1; refresh(); });
-                bindPress(box, () => step(b === 0 ? -1 : 1));
+                let repeated = false, timer = null;
+                if (opts.repeat) {
+                    const stop = () => { if (timer) { clearTimeout(timer); timer = null; } };
+                    box.addEventListener('pointerdown', () => {
+                        repeated = false;
+                        stop();
+                        const tick = () => {
+                            if (!opts.canStep(delta)) { stop(); return; }
+                            repeated = true;
+                            opts.step(delta);
+                            timer = setTimeout(tick, 70);
+                        };
+                        timer = setTimeout(tick, 450);
+                    });
+                    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(ev, stop);
+                }
+                bindPress(box, () => {
+                    if (repeated) { repeated = false; return; }
+                    opts.step(delta);
+                });
                 boxes.push(box);
             }
             container.append(label, boxes[0], num, boxes[1]);
             function refresh() {
-                const lvl = get();
-                num.textContent = String(lvl + 1);
+                num.textContent = opts.text();
                 for (let b = 0; b < 2; b++) {
-                    const enabled = (b === 0) ? lvl > 0 : lvl < LAST_LEVEL;
+                    const enabled = opts.canStep(b === 0 ? -1 : 1);
                     boxes[b].disabled = !enabled;
                     boxes[b].innerHTML = enabled ? scrollArrowSvg(b === 1, hot === b) : '';
                 }
             }
+            refresh();
+            return refresh;
+        }
+
+        // "Level [<] 7 [>]". get() returns the shown level (0-based), or -1 when the next maze is a custom one
+        // (shown as "Custom"; either arrow goes back to the levels). step(delta) changes it.
+        function buildLevelStepper(container, get, step, bindPress) {
+            return buildStepper(container, {
+                label: 'Level',
+                names: ['Previous level', 'Next level'],
+                text: () => (get() < 0 ? 'Custom' : String(get() + 1)),
+                canStep: (d) => {
+                    const lvl = get();
+                    return lvl < 0 || (d < 0 ? lvl > 0 : lvl < LAST_LEVEL);
+                },
+                step
+            }, bindPress);
+        }
+
+        // The custom maze settings shown in the Custom dialog, one row of radio choices each (see buildCustomConfig).
+        // `needs` greys a row out while that other setting is Off.
+        const CUSTOM_CHOICES = [
+            { key: 'twist', label: 'Twists', options: ['Low', 'Medium', 'High'] },
+            { key: 'route', label: 'Route', options: ['Short', 'Normal', 'Long'] },
+            { key: 'loops', label: 'Loops', options: ['None', 'Few', 'Many'] },
+            { key: 'crossroads', label: 'Crossroads', options: ['Off', 'On'] },
+            { key: 'over', label: 'Overpasses', options: ['Off', 'Few', 'Some', 'Many'] },
+            { key: 'upper', label: 'Upper paths', options: ['Off', 'Some', 'Lots', 'Mostly'] },
+            { key: 'ramps', label: 'Ramps', options: ['Few', 'Some', 'Many'], needs: 'upper' },
+            { key: 'upperOver', label: 'Upper overpasses', options: ['Off', 'On'], needs: 'upper' }
+        ];
+
+        // Fills `container` with the custom maze form: Rows and Columns steppers, then the CUSTOM_CHOICES rows.
+        // Edits `settings` in place; maxRows / maxCols cap the size. Returns refresh().
+        function buildCustomMazeForm(container, settings, maxRows, maxCols, bindPress) {
+            container.innerHTML = '';
+            const refreshers = [];
+            const refresh = () => refreshers.forEach((f) => f());
+
+            const sizeRow = document.createElement('div');
+            sizeRow.className = 'custom-size-row';
+            for (const [key, label, max, plural] of [['rows', 'Rows', maxRows, 'rows'], ['cols', 'Columns', maxCols, 'columns']]) {
+                settings[key] = Math.max(CUSTOM_MIN_SIZE, Math.min(max, settings[key]));
+                const st = document.createElement('div');
+                st.className = 'level-stepper custom-stepper';
+                sizeRow.appendChild(st);
+                refreshers.push(buildStepper(st, {
+                    label,
+                    names: ['Fewer ' + plural, 'More ' + plural],
+                    text: () => String(settings[key]),
+                    canStep: (d) => (d < 0 ? settings[key] > CUSTOM_MIN_SIZE : settings[key] < max),
+                    step: (d) => {
+                        settings[key] = Math.max(CUSTOM_MIN_SIZE, Math.min(max, settings[key] + d));
+                        refresh();
+                    },
+                    repeat: true
+                }, bindPress));
+            }
+            container.appendChild(sizeRow);
+
+            const grid = document.createElement('div');
+            grid.className = 'custom-choices';
+            for (const ch of CUSTOM_CHOICES) {
+                const name = document.createElement('span');
+                name.className = 'custom-choice-label';
+                name.textContent = ch.label;
+                const row = document.createElement('div');
+                row.className = 'custom-choice-options';
+                row.setAttribute('role', 'radiogroup');
+                row.setAttribute('aria-label', ch.label);
+                const buttons = ch.options.map((text, i) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'custom-choice';
+                    btn.setAttribute('role', 'radio');
+                    const dot = document.createElement('span');
+                    dot.className = 'custom-radio';
+                    const txt = document.createElement('span');
+                    txt.textContent = text;
+                    btn.append(dot, txt);
+                    bindPress(btn, () => {
+                        settings[ch.key] = i;
+                        refresh();
+                    });
+                    row.appendChild(btn);
+                    return btn;
+                });
+                grid.append(name, row);
+                refreshers.push(() => {
+                    const off = !!ch.needs && !settings[ch.needs];
+                    name.classList.toggle('off', off);
+                    buttons.forEach((btn, i) => {
+                        const on = settings[ch.key] === i;
+                        btn.classList.toggle('checked', on);
+                        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+                        btn.disabled = off;
+                    });
+                });
+            }
+            container.appendChild(grid);
             refresh();
             return refresh;
         }
@@ -2699,6 +2959,14 @@
         try {
             gSkillLevel = gPendingLevel = clampLevel(parseInt(localStorage.getItem(LAST_LEVEL_KEY) || '0', 10) || 0);
         } catch (_) { /* storage unavailable */ }
+
+        // Custom maze settings are remembered; while the stepper shows "Custom", New builds another custom maze.
+        const CUSTOM_SETTINGS_KEY = 'amazing_web_custom';
+        let gCustomSettings = normalizeCustomSettings(null);
+        try {
+            gCustomSettings = normalizeCustomSettings(JSON.parse(localStorage.getItem(CUSTOM_SETTINGS_KEY) || 'null'));
+        } catch (_) { /* storage unavailable */ }
+        let gPendingCustom = false;
 
         const pressBinding = (el, action) => el.addEventListener('click', (e) => { e.stopPropagation(); action(); });
         let refreshQuickStepper = () => {};
@@ -2714,7 +2982,7 @@
 
         function renderLevelSteppers() {
             refreshQuickStepper = buildLevelStepper(document.getElementById('quickLevelStepper'),
-                () => gPendingLevel, (d) => stepPendingLevel(d), pressBinding);
+                () => (gPendingCustom ? -1 : gPendingLevel), (d) => stepPendingLevel(d), pressBinding);
             refreshDialogStepper = buildLevelStepper(document.getElementById('dlgLevelStepper'),
                 () => tempSkillLevel, (d) => {
                     tempSkillLevel = clampLevel(tempSkillLevel + d);
@@ -2723,9 +2991,15 @@
                 }, pressBinding);
         }
 
-        // After a solve, New becomes "Next Level" unless another level has already been picked with the arrows.
+        // After a solve, New becomes "Next Level" unless another level has already been picked with the arrows
+        // (never after a custom maze).
         function isNextLevelOffered() {
-            return gGameWon && !gPigMode && gPendingLevel === gSkillLevel && gSkillLevel < LAST_LEVEL;
+            return gGameWon && !gPigMode && !gCustomConfig && !gPendingCustom &&
+                gPendingLevel === gSkillLevel && gSkillLevel < LAST_LEVEL;
+        }
+
+        function mazeTitle() {
+            return gCustomConfig ? `Custom maze ${gMaxRow} x ${gMaxCol}` : levelTitle(gSkillLevel);
         }
 
         function introSeen(lvl) {
@@ -2734,6 +3008,7 @@
 
         // A one-line "New: ..." note in the window title the first time a level adds a feature.
         function activeIntroNote() {
+            if (gCustomConfig) return null;
             const note = SKILL_CONFIGS[gSkillLevel].intro;
             if (!note || gGameWon || introSeen(gSkillLevel)) return null;
             return note;
@@ -2741,7 +3016,7 @@
 
         function updateWindowTitle() {
             if (gPigMode) return;
-            document.getElementById('windowTitle').textContent = activeIntroNote() || levelTitle(gSkillLevel);
+            document.getElementById('windowTitle').textContent = activeIntroNote() || mazeTitle();
         }
 
         setInterval(() => {
@@ -2758,28 +3033,85 @@
             quickNew.classList.toggle('mac-btn-default', next);
             const menuNewLabel = document.querySelector('#menuNew span');
             if (menuNewLabel) menuNewLabel.textContent = next ? 'Next Level' : 'New';
+            // Replay: after a solve, play the same level (or custom settings) again with a new maze
+            document.getElementById('btnQuickReplay').style.display = (gGameWon && !gPigMode) ? '' : 'none';
         }
 
         function selectPendingLevel(i) {
+            gPendingCustom = false;
             gPendingLevel = clampLevel(i);
             updateLevelControls();
         }
 
+        // From "Custom" either arrow goes back to the last level picked.
         function stepPendingLevel(delta) {
-            selectPendingLevel(gPendingLevel + delta);
+            selectPendingLevel(gPendingCustom ? gPendingLevel : gPendingLevel + delta);
         }
 
         function buildLevel(lvl) {
+            gCustomConfig = null;
+            gPendingCustom = false;
             gSkillLevel = gPendingLevel = clampLevel(lvl);
             try { localStorage.setItem(LAST_LEVEL_KEY, String(gSkillLevel)); } catch (_) { /* ignore */ }
             MakeMaze();
             updateLevelControls();
         }
 
-        // "New" builds the picked level; after a solve it reads "Next Level" and builds the next one.
+        // Builds a maze from the custom settings and remembers them. Big ones can take a moment, so the
+        // wristwatch cursor shows first.
+        function buildCustomMaze(settings) {
+            gCustomSettings = normalizeCustomSettings(settings);
+            try { localStorage.setItem(CUSTOM_SETTINGS_KEY, JSON.stringify(gCustomSettings)); } catch (_) { /* ignore */ }
+            gCustomConfig = buildCustomConfig(gCustomSettings);
+            gPendingCustom = true;
+            const build = () => {
+                MakeMaze();
+                canvas.classList.remove('watch-cursor');
+                updateLevelControls();
+            };
+            if (gCustomSettings.rows * gCustomSettings.cols > 400) {
+                canvas.classList.add('watch-cursor');
+                document.getElementById('windowTitle').textContent = 'Building custom maze...';
+                setTimeout(build, 30);
+            } else {
+                build();
+            }
+        }
+
+        // "New" builds the picked level (or another custom maze); after a solve it reads "Next Level" and builds
+        // the next one.
         function startNewMazeWithPendingLevel() {
+            if (gPendingCustom) {
+                buildCustomMaze(gCustomSettings);
+                return;
+            }
             buildLevel(isNextLevelOffered() ? gSkillLevel + 1 : gPendingLevel);
         }
+
+        // Replay: the level (or custom settings) just played, with a new maze.
+        function replayMaze() {
+            if (gPigMode) return;
+            if (gCustomConfig) buildCustomMaze(gCustomSettings);
+            else buildLevel(gSkillLevel);
+        }
+
+        // Custom dialog: edits a copy of the settings; Create builds it.
+        let customDraft = null;
+        function openCustomDialog() {
+            customDraft = { ...gCustomSettings };
+            buildCustomMazeForm(document.getElementById('customForm'), customDraft, CUSTOM_MAX_ROWS, CUSTOM_MAX_COLS, pressBinding);
+            document.getElementById('customModal').classList.add('open');
+        }
+
+        function closeCustomDialog() {
+            document.getElementById('customModal').classList.remove('open');
+        }
+
+        document.getElementById('customCancel').addEventListener('click', closeCustomDialog);
+        document.getElementById('customCreate').addEventListener('click', () => {
+            closeCustomDialog();
+            buildCustomMaze(customDraft);
+        });
 
         function openSkillDialog() {
             tempSkillLevel = gPendingLevel;
@@ -2847,6 +3179,8 @@
         // Wire up Menu & Quick Bar Actions
         document.getElementById('menuNew').addEventListener('click', () => startNewMazeWithPendingLevel());
         document.getElementById('menuSkill').addEventListener('click', () => openSkillDialog());
+        document.getElementById('menuCustom').addEventListener('click', () => openCustomDialog());
+        document.getElementById('menuReplay').addEventListener('click', () => replayMaze());
         document.getElementById('menuSolution').addEventListener('click', () => SolveMaze());
         document.getElementById('menuQuit').addEventListener('click', () => {
             stopPigModeImmediate();
@@ -2870,6 +3204,8 @@
 
         document.getElementById('btnQuickNew').addEventListener('click', () => startNewMazeWithPendingLevel());
         document.getElementById('btnQuickSkill').addEventListener('click', () => openSkillDialog());
+        document.getElementById('btnQuickCustom').addEventListener('click', () => openCustomDialog());
+        document.getElementById('btnQuickReplay').addEventListener('click', () => replayMaze());
         document.getElementById('btnQuickSolve').addEventListener('click', () => SolveMaze());
         document.getElementById('btnZoomToggle').addEventListener('click', () => {
             gZoomMode = (gZoomMode + 1) % 4; // 0 (Auto) -> 1x -> 2x -> 3x -> 0 (Auto)
@@ -3017,6 +3353,7 @@
         // ('amazing_web_lv_...') and the old ones are cleared once.
         const OLD_WEB_STORAGE_PREFIX = 'amazing_web_';
         const WEB_STORAGE_PREFIX = 'amazing_web_lv_';
+        const CUSTOM_STATS_ID = 'C';   // all custom mazes share one stats row
         (function clearOldFourLevelStats() {
             try {
                 for (let lvl = 0; lvl < 4; lvl++) {
@@ -3095,7 +3432,8 @@
             }
         }
         function clearAllStats() {
-            for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
+            const ids = [...Array(LEVEL_COUNT).keys(), CUSTOM_STATS_ID];
+            for (const lvl of ids) {
                 localStorage.removeItem(WEB_STORAGE_PREFIX + 'solves_L' + lvl);
                 localStorage.removeItem(WEB_STORAGE_PREFIX + 'best_L' + lvl);
                 localStorage.removeItem(WEB_STORAGE_PREFIX + 'total_L' + lvl);
@@ -3304,25 +3642,31 @@
             statsFooterNormalEl.classList.toggle('hidden', confirming);
             statsFooterConfirmEl.classList.toggle('hidden', !confirming);
         }
-        // All 24 levels in two side-by-side tables; the picked level's row is shown inverted.
+        // All 24 levels in two side-by-side tables, then custom mazes and the totals; the picked row is inverted.
         function renderStatsTable() {
             statsTableBodyLeftEl.innerHTML = '';
             statsTableBodyRightEl.innerHTML = '';
             statsTableBodyEl.innerHTML = '';
             const rowsPerCol = Math.ceil(LEVEL_COUNT / 2);
             let totalSolves = 0, totalTime = 0, totalTimed = 0, overallBest = 0;
-            for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
-                const solves = getSolves(lvl), best = getBest(lvl), avg = getAverage(lvl);
-                const timed = getTimedSolves(lvl), tSum = getTotalTime(lvl);
+            for (const id of [...Array(LEVEL_COUNT).keys(), CUSTOM_STATS_ID]) {
+                const solves = getSolves(id), best = getBest(id);
+                const timed = getTimedSolves(id), tSum = getTotalTime(id);
                 totalSolves += solves;
                 if (timed > 0 && tSum > 0) { totalTimed += timed; totalTime += tSum; }
                 else if (solves === 1 && best > 0) { totalTimed += 1; totalTime += best; }
                 if (best > 0 && (overallBest <= 0 || best < overallBest)) overallBest = best;
+            }
+            for (let lvl = 0; lvl < LEVEL_COUNT; lvl++) {
                 const tr = document.createElement('tr');
-                if (lvl === gPendingLevel) tr.className = 'bg-black text-white';
-                tr.innerHTML = `<td class="text-right py-0.5 pr-1">${lvl + 1}</td><td class="text-right py-0.5">${solves}</td><td class="text-right py-0.5">${fmtStatTime(best)}</td><td class="text-right py-0.5 pr-1">${fmtStatTime(avg)}</td>`;
+                if (!gPendingCustom && lvl === gPendingLevel) tr.className = 'bg-black text-white';
+                tr.innerHTML = `<td class="text-right py-0.5 pr-1">${lvl + 1}</td><td class="text-right py-0.5">${getSolves(lvl)}</td><td class="text-right py-0.5">${fmtStatTime(getBest(lvl))}</td><td class="text-right py-0.5 pr-1">${fmtStatTime(getAverage(lvl))}</td>`;
                 (lvl < rowsPerCol ? statsTableBodyLeftEl : statsTableBodyRightEl).appendChild(tr);
             }
+            const customTr = document.createElement('tr');
+            customTr.className = 'border-t-2 border-black' + (gPendingCustom ? ' bg-black text-white' : '');
+            customTr.innerHTML = `<td class="py-1">Custom</td><td class="text-right py-1">Solves ${getSolves(CUSTOM_STATS_ID)}</td><td class="text-right py-1">Best ${fmtStatTime(getBest(CUSTOM_STATS_ID))}</td><td class="text-right py-1">Avg ${fmtStatTime(getAverage(CUSTOM_STATS_ID))}</td>`;
+            statsTableBodyEl.appendChild(customTr);
             const overallAvg = totalTimed > 0 ? (totalTime / totalTimed) : 0;
             const totalTr = document.createElement('tr');
             totalTr.className = 'border-t-2 border-black font-bold';

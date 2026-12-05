@@ -234,6 +234,56 @@
         const UPPER_HEAVY_GROUND_SHARE = 0.30;  // lower-plane cells kept in a "mostly upper" maze
         let gBuildUpperHeavy = false;
 
+        // Custom maze (the Custom... dialog): while set, MakeMaze builds this instead of a ladder level.
+        // Settings are small option indexes so they can be saved as they are:
+        //   twist 0..2 (Low/Medium/High), loops 0..2 (None/Few/Many), over 0..3 (Off/Few/Some/Many),
+        //   upper 0..3 (Off/Some/Lots/Mostly), ramps 0..2 (Few/Some/Many), upperOver 0/1, crossroads 0/1,
+        //   route 0..2 (Short/Normal/Long)
+        let gCustomConfig = null;
+        const CUSTOM_MIN_SIZE = 5;
+        const CUSTOM_MAX_ROWS = 30;
+        const CUSTOM_MAX_COLS = 40;
+        const CUSTOM_DEFAULTS = { rows: 13, cols: 21, twist: 1, loops: 0, over: 2, upper: 0, ramps: 1, upperOver: 0, crossroads: 1, route: 1 };
+
+        function normalizeCustomSettings(s) {
+            const out = {};
+            const lim = { rows: [CUSTOM_MIN_SIZE, CUSTOM_MAX_ROWS], cols: [CUSTOM_MIN_SIZE, CUSTOM_MAX_COLS], twist: [0, 2], loops: [0, 2],
+                over: [0, 3], upper: [0, 3], ramps: [0, 2], upperOver: [0, 1], crossroads: [0, 1], route: [0, 2] };
+            for (const k in CUSTOM_DEFAULTS) {
+                const v = (s && Number.isFinite(+s[k])) ? Math.round(+s[k]) : CUSTOM_DEFAULTS[k];
+                out[k] = Math.max(lim[k][0], Math.min(lim[k][1], v));
+            }
+            return out;
+        }
+
+        function buildCustomConfig(settings) {
+            const s = normalizeCustomSettings(settings);
+            const pick = (arr, i) => arr[Math.max(0, Math.min(arr.length - 1, i))];
+            const cells = s.rows * s.cols;
+            const upper = s.upper, over = s.over, upperOver = upper > 0 && s.upperOver === 1;
+            // Below about 80 cells an all-upper maze can split apart, so tiny "Mostly" mazes get "Lots" instead
+            const mostlyUpper = upper === 3 && cells >= 80;
+            const walks = 40 + (upper > 0 ? 13 : 0) + (upperOver ? 13 : 0) + (over > 0 && upper > 0 ? 15 : 0);
+            const loops = [0, Math.max(2, Math.round(cells / 80)), Math.max(5, Math.round(cells / 25))][s.loops];
+            return L(s.rows, s.cols, walks, pick([999, 22, 14], s.twist), pick([0.05, 0.12, 0.22], s.twist),
+                pick([0.6, 0.85, 1.02], s.route), loops, {
+                    bridge: pick([0, 0.3, 0.6, 0.9], over), span: pick([1, 1, 2, 3], over), crossT: over > 0 ? 1 : 0,
+                    upper: upperOver ? 0.7 : 0, crossU: upperOver ? 1 : 0,
+                    ramp: upper > 0 ? pick([0.02, 0.08, 0.18], s.ramps) : 0,
+                    pressure: upper > 0 ? pick([0.05, 0.25, 0.45], s.ramps) : 0,
+                    fallback: upper > 0 ? pick([0.2, 0.7, 1], s.ramps) : 1,
+                    crossR: upper > 0 ? 1 : 0,
+                    share: pick([1, 0.25, 0.6, mostlyUpper ? 1 : 0.6], upper), heavy: mostlyUpper ? 1 : 0,
+                    straight: upper > 0 && s.ramps === 0, crossroads: s.crossroads === 1,
+                    label: 'Custom'
+                });
+        }
+
+        // The settings MakeMaze uses: the custom maze while one is set, otherwise the current level.
+        function activeMazeConfig() {
+            return gCustomConfig || SKILL_CONFIGS[gSkillLevel];
+        }
+
         let gSkillLevel = 0; // Level of the maze being played (0 = Level 1)
         // Largest grid that keeps paths big enough to touch on this screen (set by the app layer; null = no cap)
         let gScreenMaxRows = null;
@@ -926,7 +976,7 @@
          *         on a cell where all 4 sub-layers are currently uncarved.
          */
         function MakeMaze(retryDepth = 0) {
-            const cfg = SKILL_CONFIGS[gSkillLevel];
+            const cfg = activeMazeConfig();
             // Big levels are capped to what fits the phone screen at a touchable path size
             gMaxRow = gScreenMaxRows ? Math.min(cfg.rows, gScreenMaxRows) : cfg.rows;
             gMaxCol = gScreenMaxCols ? Math.min(cfg.cols, gScreenMaxCols) : cfg.cols;
@@ -1300,7 +1350,7 @@
                 }
                 const minLoopLen = Math.max(6, Math.floor((gMaxRow + gMaxCol) / 3));
                 let opened = 0, attempts = 0;
-                while (opened < cfg.loops && wallCandidates.length > 0 && attempts < 60) {
+                while (opened < cfg.loops && wallCandidates.length > 0 && attempts < Math.max(60, cfg.loops * 15)) {
                     attempts++;
                     const w = wallCandidates.splice(Math.floor(Math.random() * wallCandidates.length), 1)[0];
                     const n = stepCoord(w.r, w.c, w.d);
@@ -1396,6 +1446,7 @@
 
             const minSolutionMoves = Math.max(8, Math.floor((gMaxRow + gMaxCol) * cfg.minMult));
 
+            let useFarthestGround = false;
             if (wideDeadEnds.length >= 2) {
                 const longPairs = [];
                 let bestPair = null;
@@ -1487,13 +1538,16 @@
                     gStartPos = { r: sNode.r, c: sNode.c, layer: LAYER_WIDE_BASE };
                     gEndPos = { r: eNode.r, c: eNode.c, layer: LAYER_WIDE_BASE };
                 } else {
-                    gStartPos = { r: wideDeadEnds[0].r, c: wideDeadEnds[0].c, layer: LAYER_WIDE_BASE };
-                    gEndPos = { r: wideDeadEnds[1].r, c: wideDeadEnds[1].c, layer: LAYER_WIDE_BASE };
+                    // No two dead ends are joined (a maze that split apart): use the last resort below
+                    useFarthestGround = true;
                 }
             } else if (retryDepth < 20) {
                 MakeMaze(retryDepth + 1);
                 return;
             } else {
+                useFarthestGround = true;
+            }
+            if (useFarthestGround) {
                 // Last resort: the two plain lower-plane cells farthest apart (Start and End always stay on the lower plane)
                 const ground = new Set();
                 for (let r = 1; r <= gMaxRow; r++)
@@ -1510,11 +1564,26 @@
                     }
                     return best;
                 };
-                if (ground.size >= 2) {
-                    const [fr, fc] = ground.values().next().value.split(',').map(Number);
-                    const a = farthestGround({ r: fr, c: fc, layer: LAYER_WIDE_BASE });
-                    gStartPos = a;
-                    gEndPos = farthestGround(a);
+                // The farthest-apart pair in each connected part of the maze; the longest of those wins.
+                let bestA = null, bestB = null, bestD = 0;
+                const visited = new Set();
+                for (const k of ground) {
+                    if (visited.has(k)) continue;
+                    const [fr, fc] = k.split(',').map(Number);
+                    const origin = { r: fr, c: fc, layer: LAYER_WIDE_BASE };
+                    for (const seen of computeMoveDistancesFrom(origin).keys()) visited.add(seen);
+                    const a = farthestGround(origin);
+                    const b = farthestGround(a);
+                    const d = computeMoveDistancesFrom(a).get(nodeKey(b)) || 0;
+                    if (d > bestD) { bestD = d; bestA = a; bestB = b; }
+                }
+                if (bestA) {
+                    gStartPos = bestA;
+                    gEndPos = bestB;
+                } else if (retryDepth < 60) {
+                    // No two plain lower-plane cells are joined at all: keep trying for a usable maze
+                    MakeMaze(retryDepth + 1);
+                    return;
                 } else {
                     gStartPos = { r: seedR, c: seedC, layer: LAYER_WIDE_BASE };
                     const lastNode = allCarvedNodes[allCarvedNodes.length - 1];
