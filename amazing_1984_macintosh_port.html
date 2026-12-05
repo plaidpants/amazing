@@ -922,8 +922,11 @@
             const loops = [0, Math.max(3, Math.round(cells / 80)), Math.max(6, Math.round(cells / 25))][s.loops];
             const crossroads = [0, Math.max(2, Math.round(cells / 150)), Math.max(4, Math.round(cells / 60))][s.crossroads];
             // Route: longer carving runs make one long winding way through (Long) instead of many short
-            // branches (Short). Twists: how often a corridor turns (Low = long straight runs).
-            return L(s.rows, s.cols, walks, pick([16, 30, 999], s.route), pick([-0.4, 0.1, 0.45], s.twist),
+            // branches (Short). Twists: how often a corridor turns (Low = long straight runs). Overpasses come
+            // first: an overpass can only cross a straight stretch, so with overpasses on, High turns a little
+            // less and leaves straight stretches to cross.
+            const highTwist = over > 0 ? 0.2 : 0.45;
+            return L(s.rows, s.cols, walks, pick([16, 30, 999], s.route), pick([-0.4, 0.1, highTwist], s.twist),
                 pick([0.6, 0.85, 1.02], s.route), loops, {
                     bridge: pick([0, 0.3, 0.6, 0.9], over), span: pick([1, 1, 2, 3], over), crossT: over > 0 ? 1 : 0,
                     upper: upperOver ? 0.7 : 0, crossU: upperOver ? 1 : 0,
