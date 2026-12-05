@@ -1,12 +1,138 @@
+# Builds Amazing2D.apk without Gradle, using the Android SDK + JDK that ship with a Unity editor's
+# Android module (or a standalone Android SDK / JDK). Nothing is hardcoded to one machine: the tools are
+# found automatically, or can be given explicitly:
+#   .\build_apk.ps1
+#   .\build_apk.ps1 -AndroidPlayerDir "D:\Unity\2022.3.62f3\Editor\Data\PlaybackEngines\AndroidPlayer"
+#   .\build_apk.ps1 -SdkDir "$env:LOCALAPPDATA\Android\Sdk" -JdkDir "C:\Program Files\Android\Android Studio\jbr"
+# Search order: parameters, then $env:AMAZING_ANDROID_PLAYER / $env:ANDROID_HOME / $env:ANDROID_SDK_ROOT /
+# $env:JAVA_HOME, then every Unity editor installed through Unity Hub (default and custom install folders,
+# newest first), then the Android Studio SDK and JDK.
+param(
+    [string]$AndroidPlayerDir = "",
+    [string]$SdkDir = "",
+    [string]$JdkDir = ""
+)
+
 $ErrorActionPreference = "Stop"
 
 $projRoot   = $PSScriptRoot
 $appMain    = "$projRoot\app\src\main"
 $buildDir   = "$projRoot\build"
-$androidDir = "S:\2022.3.62f3\Editor\Data\PlaybackEngines\AndroidPlayer"
-$buildTools = "$androidDir\SDK\build-tools\34.0.0"
-$platform   = "$androidDir\SDK\platforms\android-34\android.jar"
-$jdkBin     = "$androidDir\OpenJDK\bin"
+
+# ---------------------------------------------------------------- locate the Android SDK and JDK
+function Get-UnityAndroidPlayerDirs {
+    $editorRoots = @()
+    foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432)) {
+        if ($pf) { $editorRoots += (Join-Path $pf "Unity\Hub\Editor") }
+    }
+    # Custom Unity Hub install location (Hub > Preferences > Installs)
+    $hubCfg = Join-Path $env:APPDATA "UnityHub\secondaryInstallPath.json"
+    if (Test-Path $hubCfg) {
+        try {
+            $custom = (Get-Content $hubCfg -Raw | ConvertFrom-Json)
+            if ($custom) { $editorRoots += [string]$custom }
+        } catch { }
+    }
+    # Drive roots and common folders, for editors installed outside Unity Hub's defaults
+    foreach ($drive in (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        $root = $drive.Root
+        $editorRoots += $root
+        $editorRoots += (Join-Path $root "Unity")
+        $editorRoots += (Join-Path $root "Unity\Hub\Editor")
+        $editorRoots += (Join-Path $root "Program Files\Unity\Hub\Editor")
+    }
+    $found = @()
+    foreach ($er in ($editorRoots | Where-Object { $_ } | Select-Object -Unique)) {
+        if (-not (Test-Path $er)) { continue }
+        foreach ($ed in (Get-ChildItem $er -Directory -ErrorAction SilentlyContinue)) {
+            $ap = Join-Path $ed.FullName "Editor\Data\PlaybackEngines\AndroidPlayer"
+            if (Test-Path (Join-Path $ap "SDK")) { $found += $ap }
+        }
+    }
+    # Newest editor version first (folder names like 2022.3.62f3)
+    return $found | Select-Object -Unique | Sort-Object -Descending -Property {
+        $v = Split-Path (Split-Path (Split-Path (Split-Path (Split-Path $_)))) -Leaf
+        (($v -split '[^0-9]+') | Where-Object { $_ -ne '' } | ForEach-Object { '{0:D6}' -f [int]$_ }) -join ''
+    }
+}
+
+function Get-NewestBuildTools([string]$sdk) {
+    $bt = Join-Path $sdk "build-tools"
+    if (-not (Test-Path $bt)) { return $null }
+    $dirs = Get-ChildItem $bt -Directory | Where-Object {
+        (Test-Path (Join-Path $_.FullName "aapt2.exe")) -and (Test-Path (Join-Path $_.FullName "d8.bat")) -and
+        (Test-Path (Join-Path $_.FullName "zipalign.exe")) -and (Test-Path (Join-Path $_.FullName "apksigner.bat"))
+    } | Sort-Object -Descending -Property { try { [version]($_.Name -replace '[^0-9.]', '') } catch { [version]"0.0" } }
+    if ($dirs) { return $dirs[0].FullName }
+    return $null
+}
+
+function Get-Platform([string]$sdk) {
+    $pl = Join-Path $sdk "platforms"
+    if (-not (Test-Path $pl)) { return $null }
+    $preferred = Join-Path $pl "android-34\android.jar"
+    if (Test-Path $preferred) { return $preferred }
+    $jars = Get-ChildItem $pl -Directory | Where-Object { Test-Path (Join-Path $_.FullName "android.jar") } |
+        Sort-Object -Descending -Property { [int](($_.Name -replace '[^0-9]', '') + '0') }
+    if ($jars) { return (Join-Path $jars[0].FullName "android.jar") }
+    return $null
+}
+
+$searched = @()
+if (-not $AndroidPlayerDir -and $env:AMAZING_ANDROID_PLAYER) { $AndroidPlayerDir = $env:AMAZING_ANDROID_PLAYER }
+$playerDirs = @()
+if ($AndroidPlayerDir) { $playerDirs += $AndroidPlayerDir } else { $playerDirs += @(Get-UnityAndroidPlayerDirs) }
+
+# SDK candidates: explicit, environment, every Unity editor's bundled SDK, Android Studio's SDK
+$sdkCandidates = @()
+if ($SdkDir) { $sdkCandidates += $SdkDir }
+if (-not $SdkDir -and -not $AndroidPlayerDir) {
+    if ($env:ANDROID_HOME) { $sdkCandidates += $env:ANDROID_HOME }
+    if ($env:ANDROID_SDK_ROOT) { $sdkCandidates += $env:ANDROID_SDK_ROOT }
+}
+foreach ($pd in $playerDirs) { $sdkCandidates += (Join-Path $pd "SDK") }
+if (-not $SdkDir -and -not $AndroidPlayerDir -and $env:LOCALAPPDATA) { $sdkCandidates += (Join-Path $env:LOCALAPPDATA "Android\Sdk") }
+
+$sdkRoot = $null; $buildTools = $null; $platform = $null
+foreach ($cand in ($sdkCandidates | Where-Object { $_ } | Select-Object -Unique)) {
+    $searched += $cand
+    if (-not (Test-Path $cand)) { continue }
+    $bt = Get-NewestBuildTools $cand
+    $pl = Get-Platform $cand
+    if ($bt -and $pl) { $sdkRoot = $cand; $buildTools = $bt; $platform = $pl; break }
+}
+if (-not $sdkRoot) {
+    throw ("No Android SDK with build-tools (aapt2, d8, zipalign, apksigner) and a platforms\android-NN\android.jar was found.`n" +
+           "Searched:`n  " + ($searched -join "`n  ") + "`n" +
+           "Install the Android Build Support module for a Unity editor in Unity Hub, or pass -AndroidPlayerDir / -SdkDir.")
+}
+
+# JDK candidates: explicit, the Unity editor that owns the SDK, other Unity editors, JAVA_HOME, Android Studio's JBR
+$jdkCandidates = @()
+if ($JdkDir) { $jdkCandidates += $JdkDir }
+$sdkParent = Split-Path $sdkRoot -Parent
+$jdkCandidates += (Join-Path $sdkParent "OpenJDK")
+foreach ($pd in $playerDirs) { $jdkCandidates += (Join-Path $pd "OpenJDK") }
+if ($env:JAVA_HOME) { $jdkCandidates += $env:JAVA_HOME }
+foreach ($pf in @($env:ProgramFiles, $env:ProgramW6432)) {
+    if ($pf) { $jdkCandidates += (Join-Path $pf "Android\Android Studio\jbr"); $jdkCandidates += (Join-Path $pf "Android\Android Studio\jre") }
+}
+$jdkHome = $null
+foreach ($cand in ($jdkCandidates | Where-Object { $_ } | Select-Object -Unique)) {
+    if ((Test-Path (Join-Path $cand "bin\javac.exe")) -and (Test-Path (Join-Path $cand "bin\jar.exe")) -and (Test-Path (Join-Path $cand "bin\keytool.exe"))) {
+        $jdkHome = $cand; break
+    }
+}
+if (-not $jdkHome) {
+    throw ("No JDK (javac, jar, keytool) was found. Searched:`n  " + (($jdkCandidates | Select-Object -Unique) -join "`n  ") + "`n" +
+           "Install a Unity editor's Android Build Support (includes OpenJDK) or pass -JdkDir.")
+}
+$jdkBin = Join-Path $jdkHome "bin"
+
+Write-Output "0. Android SDK:   $sdkRoot"
+Write-Output "   Build-tools:   $buildTools"
+Write-Output "   Platform:      $platform"
+Write-Output "   JDK:           $jdkHome"
 
 New-Item -ItemType Directory -Force "$appMain\res\mipmap-xxxhdpi" | Out-Null
 New-Item -ItemType Directory -Force "$buildDir\gen" | Out-Null
@@ -77,7 +203,7 @@ if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 Write-Output "3. Compiled Java classes"
 
 # 5. Convert .class files to classes.dex with d8
-$env:JAVA_HOME = "$androidDir\OpenJDK"
+$env:JAVA_HOME = $jdkHome
 $env:PATH = "$jdkBin;$env:PATH"
 $classFiles = Get-ChildItem "$buildDir\obj" -Recurse -Filter "*.class" | Select-Object -ExpandProperty FullName
 & "$buildTools\d8.bat" --lib $platform --min-api 24 --output "$buildDir\dex" $classFiles
