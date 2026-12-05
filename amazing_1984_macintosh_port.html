@@ -882,8 +882,8 @@
         // Small early-level mazes are drawn at a whole-number 2x or 3x on top of the fixed zoom modes, so they
         // fill about as much screen as the full-size (Level 24) maze would. Auto zoom already fills the window.
         function getSmallMazeZoom() {
-            const fullW = MARGIN_X * 2 + 32 * TILE_STRIDE;  // Level 24 is 20 x 32 cells
-            const fullH = MARGIN_Y * 2 + 20 * TILE_STRIDE;
+            const fullW = MAZE_MARGIN * 2 + 32 * TILE_STRIDE;  // Level 24 is 20 x 32 cells
+            const fullH = MAZE_MARGIN * 2 + 20 * TILE_STRIDE;
             for (let z = 3; z >= 2; z--) {
                 if (fbWidth * z <= fullW && fbHeight * z <= fullH) return z;
             }
@@ -1120,8 +1120,13 @@
          */
 
         const TILE_STRIDE = 16;
-        const MARGIN_X = 8;
-        const MARGIN_Y = 8;
+        // Grey margin around the maze. Small early-level mazes get a wider margin so the 87 x 108 victory
+        // penguin always fits inside the window (set per maze in MakeMaze).
+        const MAZE_MARGIN = 8;
+        const PENGUIN_MIN_FB_W = 87 + 16;
+        const PENGUIN_MIN_FB_H = 108 + 16;
+        let MARGIN_X = MAZE_MARGIN;
+        let MARGIN_Y = MAZE_MARGIN;
 
         function cellOrigin(r, c) {
             return {
@@ -1548,6 +1553,8 @@
             const cfg = SKILL_CONFIGS[gSkillLevel];
             gMaxRow = cfg.rows;
             gMaxCol = cfg.cols;
+            MARGIN_X = Math.max(MAZE_MARGIN, Math.ceil((PENGUIN_MIN_FB_W - gMaxCol * TILE_STRIDE) / 2));
+            MARGIN_Y = Math.max(MAZE_MARGIN, Math.ceil((PENGUIN_MIN_FB_H - gMaxRow * TILE_STRIDE) / 2));
 
             const w = MARGIN_X * 2 + gMaxCol * TILE_STRIDE;
             const h = MARGIN_Y * 2 + gMaxRow * TILE_STRIDE;

@@ -508,8 +508,12 @@
          */
 
         const TILE_STRIDE = 16;
-        const MARGIN_X = 2;
-        const MARGIN_Y = 2;
+        // Grey margin around the maze. Small early-level mazes get a wider margin so the 87 x 108 victory
+        // penguin (turned on its side in portrait) always fits inside the framebuffer (set per maze in MakeMaze).
+        const MAZE_MARGIN = 2;
+        const PENGUIN_MIN_FB = 108 + 12;
+        let MARGIN_X = MAZE_MARGIN;
+        let MARGIN_Y = MAZE_MARGIN;
 
         function cellOrigin(r, c) {
             return {
@@ -926,6 +930,8 @@
             // Big levels are capped to what fits the phone screen at a touchable path size
             gMaxRow = gScreenMaxRows ? Math.min(cfg.rows, gScreenMaxRows) : cfg.rows;
             gMaxCol = gScreenMaxCols ? Math.min(cfg.cols, gScreenMaxCols) : cfg.cols;
+            MARGIN_X = Math.max(MAZE_MARGIN, Math.ceil((PENGUIN_MIN_FB - gMaxCol * TILE_STRIDE) / 2));
+            MARGIN_Y = Math.max(MAZE_MARGIN, Math.ceil((PENGUIN_MIN_FB - gMaxRow * TILE_STRIDE) / 2));
 
             const w = MARGIN_X * 2 + gMaxCol * TILE_STRIDE;
             const h = MARGIN_Y * 2 + gMaxRow * TILE_STRIDE;

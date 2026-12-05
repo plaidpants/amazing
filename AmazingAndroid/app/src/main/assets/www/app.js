@@ -578,9 +578,9 @@ function configureScreenGrid() {
 
     const shortSideDp = Math.min(window.innerWidth, window.innerHeight);
     const rows = Math.max(PHONE_ROWS, Math.min(20, Math.floor(PHONE_ROWS * shortSideDp / PHONE_SHORT_SIDE_DP)));
-    const fbH = rows * TILE_STRIDE + MARGIN_Y * 2;
+    const fbH = rows * TILE_STRIDE + MAZE_MARGIN * 2;
     const intScale = Math.max(1, Math.floor(H_dev / fbH));
-    const cols = Math.max(12, Math.floor((W_dev / intScale - MARGIN_X * 2) / TILE_STRIDE));
+    const cols = Math.max(12, Math.floor((W_dev / intScale - MAZE_MARGIN * 2) / TILE_STRIDE));
 
     gScreenMaxRows = rows;
     gScreenMaxCols = cols;
