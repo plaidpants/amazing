@@ -168,7 +168,8 @@
         //   upperShare / upperHeavyChance                        most of the grid that may carry upper paths (1 = no limit);
         //                                                       chance the maze is instead built mostly on the upper plane
         //   straightRamps  ramps only continue straight ahead (first ramp levels)
-        //   crossroads     open one 3-way junction into a 4-way crossroads (Amazing3D's covered crossroads)
+        //   crossroads     open 3-way junctions into 4-way crossroads (Amazing3D's covered crossroads): true = one,
+        //                  or a number (custom mazes)
         function L(rows, cols, walksPer100, burstSteps, turnBonus, minMult, loops, o = {}) {
             const bridge = o.bridge || 0, upper = o.upper || 0, ramp = o.ramp || 0, pressure = o.pressure || 0;
             return {
@@ -180,7 +181,7 @@
                 rampChance: ramp, rampPressure: pressure, rampFallback: (o.fallback === undefined) ? 1 : o.fallback,
                 crossTunnels: o.crossT || 0, crossRamps: o.crossR || 0, crossUpperTunnels: o.crossU || 0,
                 upperShare: (o.share === undefined) ? 1 : o.share, upperHeavyChance: o.heavy || 0,
-                straightRamps: !!o.straight, crossroads: !!o.crossroads,
+                straightRamps: !!o.straight, crossroads: (o.crossroads === true) ? 1 : (o.crossroads | 0),
                 label: o.label || '', intro: o.intro || null
             };
         }
@@ -237,7 +238,7 @@
         // Custom maze (the Custom... dialog): while set, MakeMaze builds this instead of a ladder level.
         // Settings are small option indexes so they can be saved as they are:
         //   twist 0..2 (Low/Medium/High), loops 0..2 (None/Few/Many), over 0..3 (Off/Few/Some/Many),
-        //   upper 0..3 (Off/Some/Lots/Mostly), ramps 0..2 (Few/Some/Many), upperOver 0/1, crossroads 0/1,
+        //   upper 0..3 (Off/Some/Lots/Mostly), ramps 0..2 (Few/Some/Many), upperOver 0/1, crossroads 0..2 (Off/Few/Many),
         //   route 0..2 (Short/Normal/Long)
         let gCustomConfig = null;
         const CUSTOM_MIN_SIZE = 5;
@@ -248,7 +249,7 @@
         function normalizeCustomSettings(s) {
             const out = {};
             const lim = { rows: [CUSTOM_MIN_SIZE, CUSTOM_MAX_ROWS], cols: [CUSTOM_MIN_SIZE, CUSTOM_MAX_COLS], twist: [0, 2], loops: [0, 2],
-                over: [0, 3], upper: [0, 3], ramps: [0, 2], upperOver: [0, 1], crossroads: [0, 1], route: [0, 2] };
+                over: [0, 3], upper: [0, 3], ramps: [0, 2], upperOver: [0, 1], crossroads: [0, 2], route: [0, 2] };
             for (const k in CUSTOM_DEFAULTS) {
                 const v = (s && Number.isFinite(+s[k])) ? Math.round(+s[k]) : CUSTOM_DEFAULTS[k];
                 out[k] = Math.max(lim[k][0], Math.min(lim[k][1], v));
@@ -264,8 +265,11 @@
             // Below about 80 cells an all-upper maze can split apart, so tiny "Mostly" mazes get "Lots" instead
             const mostlyUpper = upper === 3 && cells >= 80;
             const walks = 40 + (upper > 0 ? 13 : 0) + (upperOver ? 13 : 0) + (over > 0 && upper > 0 ? 15 : 0);
-            const loops = [0, Math.max(2, Math.round(cells / 80)), Math.max(5, Math.round(cells / 25))][s.loops];
-            return L(s.rows, s.cols, walks, pick([999, 22, 14], s.twist), pick([0.05, 0.12, 0.22], s.twist),
+            // Counts scale with the maze but stay easy to see on a small (phone-sized) one
+            const loops = [0, Math.max(3, Math.round(cells / 45)), Math.max(8, Math.round(cells / 15))][s.loops];
+            const crossroads = [0, Math.max(2, Math.round(cells / 60)), Math.max(5, Math.round(cells / 20))][s.crossroads];
+            // Twists: Low runs long straight corridors, High turns at almost every cell
+            return L(s.rows, s.cols, walks, pick([999, 22, 8], s.twist), pick([-0.6, 0.12, 0.6], s.twist),
                 pick([0.6, 0.85, 1.02], s.route), loops, {
                     bridge: pick([0, 0.3, 0.6, 0.9], over), span: pick([1, 1, 2, 3], over), crossT: over > 0 ? 1 : 0,
                     upper: upperOver ? 0.7 : 0, crossU: upperOver ? 1 : 0,
@@ -274,7 +278,7 @@
                     fallback: upper > 0 ? pick([0.2, 0.7, 1], s.ramps) : 1,
                     crossR: upper > 0 ? 1 : 0,
                     share: pick([1, 0.25, 0.6, mostlyUpper ? 1 : 0.6], upper), heavy: mostlyUpper ? 1 : 0,
-                    straight: upper > 0 && s.ramps === 0, crossroads: s.crossroads === 1,
+                    straight: upper > 0 && s.ramps === 0, crossroads,
                     label: 'Custom'
                 });
         }
@@ -1594,8 +1598,10 @@
             // Crossroads: tree mazes almost never have 4-way junctions, so on levels that have them open the
             // missing side of one 3-way junction onto a plain neighbour (never Start or End). (In Amazing3D this
             // cell is also roofed over as an ordinary covered tunnel; the 2D map simply draws a crossroads.)
-            if (cfg.crossroads) {
-                const openCount = (m) => ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+            // Levels open one; custom mazes may ask for several (each is kept only if the route stays right).
+            const openCount = (m) => ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+            const crossTries = cfg.crossroads <= 1 ? cfg.crossroads : cfg.crossroads * 4;
+            for (let made = 0, tries = 0; made < cfg.crossroads && tries < crossTries; tries++) {
                 const threeWays = [];
                 for (let r = 1; r <= gMaxRow; r++) {
                     for (let c = 1; c <= gMaxCol; c++) {
@@ -1610,17 +1616,18 @@
                         threeWays.push({ r, c, d });
                     }
                 }
-                if (threeWays.length > 0) {
-                    const t = threeWays[Math.floor(Math.random() * threeWays.length)];
-                    const n = stepCoord(t.r, t.c, t.d);
-                    MarkSquare(t.r, t.c, LAYER_WIDE_BASE, t.d);
-                    MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(t.d));
-                    // Keep it only if the route still teaches this level's features and stays long enough.
-                    if (!meetsCrossingRequirement(gStartPos, gEndPos) ||
-                        findShortestPath(gStartPos, gEndPos).length - 1 < minSolutionMoves) {
-                        PutSquare(t.r, t.c, LAYER_WIDE_BASE, GetSquare(t.r, t.c, LAYER_WIDE_BASE) & ~(1 << t.d));
-                        PutSquare(n.r, n.c, LAYER_WIDE_BASE, GetSquare(n.r, n.c, LAYER_WIDE_BASE) & ~(1 << DirOpp(t.d)));
-                    }
+                if (threeWays.length === 0) break;
+                const t = threeWays[Math.floor(Math.random() * threeWays.length)];
+                const n = stepCoord(t.r, t.c, t.d);
+                MarkSquare(t.r, t.c, LAYER_WIDE_BASE, t.d);
+                MarkSquare(n.r, n.c, LAYER_WIDE_BASE, DirOpp(t.d));
+                // Keep it only if the route still teaches this level's features and stays long enough.
+                if (!meetsCrossingRequirement(gStartPos, gEndPos) ||
+                    findShortestPath(gStartPos, gEndPos).length - 1 < minSolutionMoves) {
+                    PutSquare(t.r, t.c, LAYER_WIDE_BASE, GetSquare(t.r, t.c, LAYER_WIDE_BASE) & ~(1 << t.d));
+                    PutSquare(n.r, n.c, LAYER_WIDE_BASE, GetSquare(n.r, n.c, LAYER_WIDE_BASE) & ~(1 << DirOpp(t.d)));
+                } else {
+                    made++;
                 }
             }
 

@@ -112,7 +112,7 @@ const CUSTOM_CHOICES = [
     { key: 'twist', label: 'Twists', options: ['Low', 'Medium', 'High'] },
     { key: 'route', label: 'Route', options: ['Short', 'Normal', 'Long'] },
     { key: 'loops', label: 'Loops', options: ['None', 'Few', 'Many'] },
-    { key: 'crossroads', label: 'Crossroads', options: ['Off', 'On'] },
+    { key: 'crossroads', label: 'Crossroads', options: ['Off', 'Few', 'Many'] },
     { key: 'over', label: 'Overpasses', options: ['Off', 'Few', 'Some', 'Many'] },
     { key: 'upper', label: 'Upper paths', options: ['Off', 'Some', 'Lots', 'Mostly'] },
     { key: 'ramps', label: 'Ramps', options: ['Few', 'Some', 'Many'], needs: 'upper' },
